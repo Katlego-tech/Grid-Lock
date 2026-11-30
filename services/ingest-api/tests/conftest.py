@@ -57,7 +57,7 @@ BROKER_USER, BROKER_PASSWORD = "gridlock", "gridlock-test"
 DB_PASSWORD = "gridlock-test"
 
 
-def _free_port() -> int:
+def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return int(s.getsockname()[1])
@@ -247,7 +247,7 @@ class Broker:
 
 @pytest.fixture(scope="session")
 def _broker_container() -> Iterator[Broker]:
-    amqp_port, api_port = _free_port(), _free_port()
+    amqp_port, api_port = free_port(), free_port()
     container = (
         DockerContainer(RABBITMQ_IMAGE)
         .with_env("RABBITMQ_DEFAULT_USER", BROKER_USER)
