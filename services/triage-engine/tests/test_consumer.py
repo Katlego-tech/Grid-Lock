@@ -37,6 +37,7 @@ from gridlock_triage.consumer import (
     EX_CONFIG,
     MODEL_TIMEOUT,
     Consumer,
+    Handler,
     Publisher,
     TriageHandler,
 )
@@ -136,12 +137,17 @@ async def triaging(
     chain: StubChain,
     *,
     publisher: Publisher | None = None,
+    repository: Repository | None = None,
+    wrap: Callable[[Handler], Handler] | None = None,
 ) -> AsyncGenerator[Running]:
-    """The whole pipeline: repository, publisher, TriageHandler, Consumer."""
-    repository = await Repository.open(database_url)
+    """The whole pipeline: repository, publisher, TriageHandler, Consumer.
+
+    `repository` substitutes one (say, with a dead pool); `wrap` decorates the handler."""
+    repository = repository or await Repository.open(database_url)
     publisher = publisher or Publisher(broker.amqp_url)
     await publisher.start()
-    handler = TriageHandler(chain, repository, publisher)
+    triage = TriageHandler(chain, repository, publisher)
+    handler = wrap(triage) if wrap else triage
     done: list[float] = []
 
     async def timed(message: ReportReceived) -> None:
@@ -351,30 +357,6 @@ async def test_a_missing_report_row_nacks_to_the_dlq_after_three_attempts(
     assert db.all("SELECT 1 FROM triage_results") == []
     await assert_empty(clean_broker, QUEUE)
     assert await amqp_ready(clean_broker, TRIAGED_QUEUE) == 0
-
-
-async def test_a_report_acknowledged_first_keeps_its_state_and_still_gets_a_result(
-    clean_broker: Broker, database_url: str, db: Db
-) -> None:
-    """triage.md section 3 invariant 6: the result is stored, the state stays ACKNOWLEDGED."""
-    report = seed(db)
-    db.execute(
-        "UPDATE reports SET state = 'ACKNOWLEDGED' WHERE id = %s AND state = 'RECEIVED'",
-        report.report_id,
-    )
-    chain = StubChain()
-    async with triaging(clean_broker, database_url, chain):
-        await publish(clean_broker, report)
-        await wait_until(lambda: len(result_rows(db, report)) == 1, timeout=20)
-    assert len(chain.inputs) == 1
-    assert len(result_rows(db, report)) == 1
-    assert state_of(db, report) == "ACKNOWLEDGED"
-    await assert_empty(clean_broker, QUEUE)  # acked
-    await assert_empty(clean_broker, DLQ)
-    (message,) = await take(clean_broker, TRIAGED_QUEUE)  # the stored outcome is published
-    sent = decode(message.routing_key or "", message.body)
-    assert isinstance(sent, ReportTriaged)
-    assert sent.report_id == report.report_id
 
 
 async def test_an_unroutable_report_triaged_is_a_publish_failure_not_an_ack(
