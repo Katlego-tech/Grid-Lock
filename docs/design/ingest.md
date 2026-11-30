@@ -223,8 +223,11 @@ sequenceDiagram
 
 Rules:
 
-- **Header.** `Idempotency-Key: <uuid>`, optional. Any UUID version is accepted; the app sends a v4.
-  A header that is not a valid UUID is a `422` with nothing persisted or published. It is a header,
+- **Header.** `Idempotency-Key: <uuid>`, optional. The accepted form is the hyphenated
+  8-4-4-4-12 hex form only (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`), in any letter case and of any
+  UUID version; the app sends a v4. Anything else is a `422` with nothing persisted or published,
+  including the forms some UUID parsers also accept: braced (`{...}`), `urn:uuid:...`, and 32 hex
+  digits without hyphens. It is a header,
   not a body field, so the §6.2 models do not change.
 - **Storage.** `Report.idempotency_key`, a nullable `uuid` column with a `UNIQUE` constraint
   (migration `0002_report_idempotency_key.sql`). It is kept as long as the report row; there is no
@@ -241,8 +244,10 @@ Rules:
   first request, never on raw JSON or raw floats. The compared fields are `description` (stored
   verbatim, invariant 1, so compared exactly: the server never trims it), `reported_landmark` and
   `category_hint` (both as stored) and `reported_coords`. Coordinates are compared after the same
-  `geography(Point, 4326)` construction the INSERT uses, on the stored value, for example
-  `ST_AsEWKB(reported_coords) IS NOT DISTINCT FROM ST_AsEWKB(<the INSERT's point expression>)`.
+  `geography(Point, 4326)` construction the INSERT uses, on the stored value, with both sides cast
+  to `geometry`: `reported_coords::geometry IS NOT DISTINCT FROM (<the INSERT's point
+  expression>)::geometry`. The cast is lossless for a 4326 point and keeps the SRID. (PostGIS has
+  no `ST_AsEWKB(geography)`, so comparing the EWKB of the two geography values does not run.)
   Every comparison uses `IS NOT DISTINCT FROM`, so `NULL` equals `NULL`. Nothing the server derives
   is compared: `id`, `state`, `received_at`, `incident_id`, `source_channel`.
 - **Same key, different body.** `422`, nothing written. The phone treats any `4xx` as "not
