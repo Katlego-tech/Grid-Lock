@@ -21,7 +21,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from gridlock_contracts.enums import LocationConfidence, ReportState, Tier
-from gridlock_contracts.models import EvidenceChunk
+from gridlock_contracts.models import Coordinates, EvidenceChunk
 
 
 @dataclass(frozen=True)
@@ -36,6 +36,8 @@ class TriageRecord:
     tier: Tier | None = None
     reason: str | None = None
     failure_reason: str | None = None
+    grid_cell: str | None = None
+    resolved_coords: Coordinates | None = None
     evidence: list[EvidenceChunk] = field(default_factory=lambda: [])
 
     @property
@@ -45,9 +47,15 @@ class TriageRecord:
 
 _INSERT = """
     INSERT INTO triage_results (report_id, tier, reason, evidence, location_confidence,
-                                model_id, prompt_version, triaged_at, failure_reason)
+                                grid_cell, resolved_coords, model_id, prompt_version,
+                                triaged_at, failure_reason)
     VALUES (%(report_id)s, %(tier)s::tier, %(reason)s, %(evidence)s,
-            %(location_confidence)s::location_confidence, %(model_id)s, %(prompt_version)s,
+            %(location_confidence)s::location_confidence,
+            %(grid_cell)s,
+            CASE WHEN %(lon)s::float8 IS NULL THEN NULL
+                 ELSE ST_SetSRID(ST_MakePoint(%(lon)s::float8, %(lat)s::float8), 4326)::geography
+            END,
+            %(model_id)s, %(prompt_version)s,
             %(triaged_at)s, %(failure_reason)s)
 """
 
@@ -91,6 +99,9 @@ class Repository:
                     "reason": result.reason,
                     "evidence": Jsonb([c.model_dump(mode="json") for c in result.evidence]),
                     "location_confidence": result.location_confidence.value,
+                    "grid_cell": result.grid_cell,
+                    "lon": coords.lon if (coords := result.resolved_coords) else None,
+                    "lat": coords.lat if coords else None,
                     "model_id": result.model_id,
                     "prompt_version": result.prompt_version,
                     "triaged_at": result.triaged_at,

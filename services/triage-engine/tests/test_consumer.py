@@ -183,7 +183,7 @@ async def take(broker: Broker, queue: str, timeout: float = 10.0) -> list[Abstra
 async def test_valid_output_is_persisted_triaged_published_and_acked(
     clean_broker: Broker, database_url: str, db: Db
 ) -> None:
-    # GPS present on purpose: until T032 the location is still the rag-unreachable path.
+    # GPS present on purpose: no rag-index is configured, so GPS alone locates the report.
     report = seed(db, Coordinates(lat=-26.2041, lon=28.0473))
     chain = StubChain()
     async with triaging(clean_broker, database_url, chain):
@@ -202,16 +202,23 @@ async def test_valid_output_is_persisted_triaged_published_and_acked(
     tier, reason, model_id, prompt_version, confidence, evidence, cell, point, failure, at = rows[0]
     assert (tier, model_id, prompt_version) == ("URGENT", MODEL_ID, PROMPT_VERSION)
     assert reason == "Forced entry in progress at a neighbour's"
-    assert (confidence, evidence, cell, point, failure) == ("UNKNOWN", [], None, None, None)
+    assert (confidence, evidence, cell, failure) == ("EXACT", [], "89bcc352cb3ffff", None)
+    assert point is not None
+    stored = db.all(
+        "SELECT ST_Y(resolved_coords::geometry), ST_X(resolved_coords::geometry)"
+        " FROM triage_results WHERE report_id = %s",
+        report.report_id,
+    )
+    assert stored == [(pytest.approx(-26.2041), pytest.approx(28.0473))]
     assert abs(datetime.now(UTC) - at) < timedelta(minutes=1)
 
     (message,) = await take(clean_broker, TRIAGED_QUEUE)
     sent = decode(message.routing_key or "", message.body)
     assert isinstance(sent, ReportTriaged)
     assert (sent.report_id, sent.tier) == (report.report_id, Tier.URGENT)
-    assert sent.location_confidence is LocationConfidence.UNKNOWN
-    assert sent.grid_cell is None
-    assert sent.resolved_coords is None
+    assert sent.location_confidence is LocationConfidence.EXACT
+    assert sent.grid_cell == "89bcc352cb3ffff"
+    assert sent.resolved_coords == Coordinates(lat=-26.2041, lon=28.0473)
     assert sent.triaged_at == at
 
 

@@ -22,7 +22,7 @@ import os
 import signal
 import sys
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Self
@@ -40,7 +40,6 @@ from aiormq.abc import DeliveredMessage
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 
-from gridlock_contracts.enums import LocationConfidence
 from gridlock_contracts.messages import (
     EXCHANGE,
     Message,
@@ -50,7 +49,6 @@ from gridlock_contracts.messages import (
     decode,
     encode,
 )
-from gridlock_contracts.models import EvidenceChunk
 from gridlock_triage.chain import (
     InvalidModelOutput,
     LangChainTriageChain,
@@ -58,7 +56,9 @@ from gridlock_triage.chain import (
     TriageChainInput,
     TriageChainOutput,
 )
+from gridlock_triage.location import locate
 from gridlock_triage.prompt_loader import load_prompt
+from gridlock_triage.rag_client import RagClient
 from gridlock_triage.repository import Repository, TriageRecord
 
 logger = logging.getLogger(__name__)
@@ -220,22 +220,6 @@ class Publisher:
 
 
 @dataclass(frozen=True)
-class Location:
-    confidence: LocationConfidence
-    evidence: list[EvidenceChunk] = field(default_factory=lambda: [])
-
-
-async def locate(message: ReportReceived) -> Location:
-    """Where the report is, as far as retrieval can show.
-
-    Declared stub (T030): replaced by T032 (#37). It always takes the rag-unreachable path of
-    triage.md section 4: UNKNOWN, no grid cell, no coordinates, no evidence, even when the
-    report carries GPS coordinates.
-    """
-    return Location(LocationConfidence.UNKNOWN)
-
-
-@dataclass(frozen=True)
 class _Failed:
     failure_reason: str
 
@@ -254,14 +238,16 @@ class TriageHandler:
         repository: Repository,
         publisher: Publisher,
         model_timeout: float = MODEL_TIMEOUT,
+        rag: RagClient | None = None,
     ) -> None:
+        self.rag = rag if rag is not None else RagClient(None)  # unset: rag-index is unreachable
         self.chain = chain
         self.repository = repository
         self.publisher = publisher
         self.model_timeout = model_timeout
 
     async def __call__(self, message: ReportReceived) -> None:
-        location = await locate(message)
+        location = await locate(message, self.rag)
         data = TriageChainInput(
             description=message.description,
             reported_landmark=message.reported_landmark,
@@ -278,6 +264,8 @@ class TriageHandler:
             model_id=self.chain.model_id,
             prompt_version=self.chain.prompt_version,
             location_confidence=location.confidence,
+            grid_cell=location.grid_cell,
+            resolved_coords=location.resolved_coords,
             triaged_at=triaged_at,
             tier=tier,
             reason=reason,
@@ -306,8 +294,8 @@ class TriageHandler:
                 ReportTriaged(
                     report_id=message.report_id,
                     tier=outcome.tier,
-                    grid_cell=None,
-                    resolved_coords=None,
+                    grid_cell=location.grid_cell,
+                    resolved_coords=location.resolved_coords,
                     location_confidence=location.confidence,
                     triaged_at=triaged_at,
                 ),
@@ -343,7 +331,9 @@ def build_chain(provider: str, model_id: str) -> TriageChain:
     return LangChainTriageChain(model=model, model_id=model_id, prompt=load_prompt())
 
 
-async def run(amqp_url: str, database_url: str, chain: TriageChain) -> None:
+async def run(
+    amqp_url: str, database_url: str, chain: TriageChain, rag_url: str | None = None
+) -> None:
     """Consume until SIGINT or SIGTERM."""
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -353,7 +343,7 @@ async def run(amqp_url: str, database_url: str, chain: TriageChain) -> None:
     publisher = Publisher(amqp_url)
     try:
         await publisher.start()
-        async with Consumer(amqp_url, TriageHandler(chain, repository, publisher)):
+        async with Consumer(amqp_url, TriageHandler(chain, repository, publisher, rag=RagClient(rag_url))):
             await stop.wait()
     finally:
         await publisher.stop()
@@ -379,7 +369,8 @@ def main() -> None:
         sys.exit("GRIDLOCK_DATABASE_URL is required, e.g. postgresql://user:pass@host:5432/db")
     chain = build_chain(provider, model_id)
     try:
-        asyncio.run(run(amqp_url, database_url, chain))
+        # Unset means rag-index is unreachable: every report is UNKNOWN (EXACT with GPS).
+        asyncio.run(run(amqp_url, database_url, chain, os.environ.get("GRIDLOCK_RAG_URL")))
     except (OSError, aio_pika.exceptions.AMQPError, psycopg.Error, psycopg_pool.PoolTimeout) as err:
         sys.exit(f"cannot consume from {QUEUE}: {err!r}")
 
