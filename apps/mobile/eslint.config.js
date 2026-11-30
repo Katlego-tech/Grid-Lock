@@ -5,7 +5,7 @@ const globals = require("globals");
 const tseslint = require("typescript-eslint");
 
 module.exports = tseslint.config(
-  { ignores: ["dist", ".expo", "node_modules"] },
+  { ignores: ["dist", ".expo", "node_modules", "android", "ios"] },
   {
     files: ["**/*.{ts,tsx,js}"],
     extends: [
@@ -24,7 +24,7 @@ module.exports = tseslint.config(
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },
   {
-    files: ["**/*.test.{ts,tsx}"],
+    files: ["**/*.test.{ts,tsx}", "jest.setup.js"],
     languageOptions: { globals: globals.jest },
   },
 );
