@@ -13,7 +13,9 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
-DOMAIN_MODEL = Path(__file__).resolve().parents[2] / "docs" / "design" / "domain-model.md"
+DESIGN = Path(__file__).resolve().parents[2] / "docs" / "design"
+DOMAIN_MODEL = DESIGN / "domain-model.md"
+INGEST = DESIGN / "ingest.md"
 
 
 @dataclass(frozen=True)
@@ -27,19 +29,23 @@ def _text(path: Path = DOMAIN_MODEL) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def _mermaid_block(kind: str) -> str:
-    for block in re.findall(r"```mermaid\n(.*?)```", _text(), flags=re.DOTALL):
+def _mermaid_block(kind: str, doc: Path = DOMAIN_MODEL) -> str:
+    for block in re.findall(r"```mermaid\n(.*?)```", _text(doc), flags=re.DOTALL):
         if block.lstrip().startswith(kind):
             return block
-    raise AssertionError(f"domain-model.md has no mermaid {kind} block")
+    raise AssertionError(f"{doc.name} has no mermaid {kind} block")
 
 
 @cache
-def classes() -> dict[str, list[Field]]:
-    """Class name -> fields, from the section 3 class diagram."""
+def classes(doc: Path = DOMAIN_MODEL) -> dict[str, list[Field]]:
+    """Class name -> fields, from the class diagram of `doc` (domain-model.md by default).
+
+    An `<<enumeration>>` class holds values, not fields: read those with `enumeration`."""
     result: dict[str, list[Field]] = {}
-    block = _mermaid_block("classDiagram")
+    block = _mermaid_block("classDiagram", doc)
     for name, body in re.findall(r"class (\w+) \{(.*?)\}", block, flags=re.DOTALL):
+        if "<<enumeration>>" in body:
+            continue
         fields: list[Field] = []
         for line in body.strip().splitlines():
             m = re.fullmatch(r"\s*\+(\S+)\s+(\w+)\s*", line)
@@ -50,6 +56,17 @@ def classes() -> dict[str, list[Field]]:
         result[name] = fields
     assert result, "no classes parsed from the class diagram"
     return result
+
+
+@cache
+def enumeration(name: str, doc: Path) -> list[str]:
+    """The values of the `<<enumeration>>` class `name` in `doc`'s class diagram."""
+    block = _mermaid_block("classDiagram", doc)
+    body = re.search(rf"class {name} \{{(.*?)\}}", block, flags=re.DOTALL)
+    assert body, f"{doc.name} has no class {name}"
+    lines = [line.strip() for line in body.group(1).strip().splitlines()]
+    assert lines and lines[0] == "<<enumeration>>", f"{name} is not an enumeration in {doc.name}"
+    return lines[1:]
 
 
 @cache
