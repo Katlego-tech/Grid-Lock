@@ -16,8 +16,8 @@ from datetime import UTC, datetime
 
 import aio_pika
 from aio_pika.abc import AbstractIncomingMessage
-
 from conftest import DLQ, QUEUE, Broker
+
 from gridlock_contracts.messages import EXCHANGE, ReportReceived, encode
 from gridlock_triage.consumer import Consumer, noop_handler
 
@@ -26,7 +26,9 @@ def make_report() -> ReportReceived:
     return ReportReceived(
         report_id=uuid.uuid4(),
         description="men breaking through my back gate, 14 Sisulu Street",
+        reported_coords=None,
         reported_landmark="Sisulu Street",
+        category_hint=None,
         received_at=datetime.now(UTC),
     )
 

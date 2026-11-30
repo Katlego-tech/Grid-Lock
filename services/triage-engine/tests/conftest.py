@@ -8,6 +8,7 @@ never skips -- a check that did not run is a failed check).
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import time
 import urllib.error
@@ -87,10 +88,8 @@ def clean_broker(broker: Broker) -> Broker:
     """The broker with both queues empty, so no test sees another's messages."""
     for queue in (QUEUE, DLQ):
         name = urllib.parse.quote(queue, safe="")
-        try:
+        with contextlib.suppress(urllib.error.HTTPError):
             broker.api("DELETE", f"/api/queues/%2F/{name}/contents")
-        except urllib.error.HTTPError:
-            pass
     deadline = time.monotonic() + 10
     while broker.queue_counts(QUEUE) != (0, 0) or broker.queue_counts(DLQ) != (0, 0):
         assert time.monotonic() < deadline, "queues did not empty"
