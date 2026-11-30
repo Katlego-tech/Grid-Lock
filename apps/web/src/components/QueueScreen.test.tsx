@@ -1218,6 +1218,8 @@ describe("frame F: the empty 375 px screen", () => {
   it("starts hidden again when a new item arrives after the strip emptied while open", async () => {
     stubViewport(false);
     const [first, second] = frameAReview();
+    if (first === undefined || second === undefined)
+      throw new Error("frame A has two review items");
     world = freshWorld([], [first]);
     await mountAt(at(21, 48, 27), 3);
     world.poll = "serve";
