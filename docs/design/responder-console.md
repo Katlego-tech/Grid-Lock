@@ -120,6 +120,10 @@ sequenceDiagram
 
 - **Polling.** Both requests together; the next poll starts **2 s after both settle** — never
   overlapping. 2 s keeps "submit → visible ≤ 5 s" (ingest.md budget) with triage's 3 s p95.
+- **Timeout.** Each poll aborts both requests after 5 s and counts as one failed poll. A 1-second
+  tick moves Stale to Offline once 10 s have passed since `lastSuccessAt`, so a hung request reaches
+  Offline 10 s after the last success (worst case: Stale at about 7 s, Offline at 10 s). A response
+  from an aborted or superseded poll (such as one `pollNow` replaced) is discarded.
 - **`limit=200`**, the maximum: a report cut off the bottom of the queue is a report nobody sees.
   What happens beyond 200 groups is open (§10).
 - **Snapshot replacement is atomic.** Both lists from one poll replace the old ones together, so the
@@ -153,8 +157,9 @@ stateDiagram-v2
 | Live, Stale | green dot · `Live · updated {n} ago` | green dot · `Live` | the snapshot |
 | Offline | red dot · **`Offline`** `· last updated {n} ago` (frame D) | red dot · **`Offline`** | offline notice above the snapshot (frame D) |
 
-`Stale` looks exactly like `Live`; the growing "updated {n} ago" is the signal. `Offline` before any
-success has no snapshot: the body is the notice alone, with its own copy (§6.3).
+`Stale` looks exactly like `Live`; the growing "updated {n} ago" is the signal. The 10 s rule is
+evaluated every second while `Stale`. `Offline` before any success has no snapshot: the body is the
+notice alone, with its own copy (§6.3).
 
 **Acknowledge button** — one per card and per review item.
 
