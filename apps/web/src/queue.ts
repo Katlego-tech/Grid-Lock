@@ -128,6 +128,11 @@ export function ackTarget(group: QueueGroup): AckTarget {
   };
 }
 
+/** A Needs-review item is never grouped: it is acknowledged by report, labelled `Acknowledge`. */
+export function reviewAckTarget(item: Pick<QueueItem, "report_id">): AckTarget {
+  return { kind: "report", id: item.report_id, label: "Acknowledge" };
+}
+
 /** `{age}` and `{elapsed}` (section 6.3, "Formats"): floored; negative skew clamps to zero. */
 export function formatAge(ms: number): string {
   const seconds = Math.floor(Math.max(0, ms) / 1000);

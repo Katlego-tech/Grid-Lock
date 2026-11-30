@@ -10,6 +10,7 @@ import {
   formatClock,
   groupQueue,
   locationLabel,
+  reviewAckTarget,
   reviewHeadline,
   stripLabel,
 } from "./queue";
@@ -293,6 +294,16 @@ describe("ackTarget", () => {
       item({ report_id: "b", incident_id: "inc-1", corroboration_count: 6 }),
     ]);
     expect(ackTarget(at(band.groups, 0)).label).toBe("Acknowledge both");
+  });
+});
+
+describe("reviewAckTarget", () => {
+  it("acknowledges a review item by its report id, even when it carries an incident_id", () => {
+    expect(reviewAckTarget(item({ report_id: "n-1", incident_id: "inc-9" }))).toEqual({
+      kind: "report",
+      id: "n-1",
+      label: "Acknowledge",
+    });
   });
 });
 
