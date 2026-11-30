@@ -43,6 +43,7 @@ classDiagram
         +datetime received_at
         +Optional~UUID~ incident_id
         +str source_channel
+        +Optional~UUID~ idempotency_key
     }
 
     class TriageResult {
@@ -127,6 +128,13 @@ classDiagram
 - `description` is stored verbatim, never rewritten, summarised, or spell-corrected. It is evidence.
 - `source_channel` is `web` for the MVP; the field exists so CCTV/IoT ingestion (a stated non-goal
   now, a stated future in the brief) can be added without a schema migration.
+- `idempotency_key` is the client's `Idempotency-Key` header on `POST /api/reports`, stored on the
+  report. It is `NULL` when the request had no header, and `UNIQUE`, so many reports can have no key
+  but no two can share one. It is compared with nothing except the client's header: a duplicate key
+  is the same report, never a second one, so a phone's retry after a lost response cannot become a
+  second report that the verifier would count as corroboration. Kept as long as the row. Global,
+  not per reporter, because reporters are anonymous; if they are ever identified it must be scoped
+  to the reporter. The rules are in `ingest.md` §4.3.
 - `prompt_version` is the versioned prompt file's identifier. Changing a prompt changes this value,
   so results stay comparable across prompt revisions.
 
@@ -234,7 +242,7 @@ class LocationConfidence(str, Enum):
 
 | Method | Path | Request | Response |
 | --- | --- | --- | --- |
-| POST | `/api/reports` | `{description: str (1..2000, non-blank), coords?: {lat, lon}, landmark?: str (≤200), category_hint?: str (≤100)}` | `202 {report_id: UUID, received_at: datetime}` · `422` on blank/oversize description |
+| POST | `/api/reports` | header `Idempotency-Key?: UUID`, body `{description: str (1..2000, non-blank), coords?: {lat, lon}, landmark?: str (≤200), category_hint?: str (≤100)}` | `202 {report_id: UUID, received_at: datetime}` · same key + same body → the first report's `202` · `422` on blank/oversize description, on a non-UUID key, or on a reused key with a different body |
 | GET | `/api/queue` | `?state=active\|needs_review&limit=50` (limit 1..200) | `200 {items: QueueItem[]}` — `active`: `TRIAGED` reports, **grouped by incident** (below); `needs_review`: `NEEDS_REVIEW` plus `RECEIVED` older than 5s, oldest first · `422` on an unknown `state` |
 | GET | `/api/reports/{id}` | — | `200 ReportDetail` · `404` |
 | POST | `/api/reports/{id}/acknowledge` | — | `200 {state: "ACKNOWLEDGED"}` · `404` · `409` if already `ACKNOWLEDGED` or `RESOLVED` |

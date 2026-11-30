@@ -47,3 +47,21 @@ def test_a_migration_that_fails_halfway_leaves_no_trace(postgres_server: Postgre
         with psycopg.connect(dsn) as conn:
             row = conn.execute("SELECT to_regclass('public.half_done')").fetchone()
         assert row == (None,), "the failed migration's first statement must be rolled back"
+
+
+def test_a_lower_numbered_migration_that_arrives_late_is_still_applied(
+    postgres_server: PostgresServer,
+) -> None:
+    """Two branches add 0002_ and 0003_ and merge in either order: a database that already
+    ran the higher number must still take the lower one on the next run."""
+    late = {"0002_late_arrival.sql": "CREATE TABLE late_arrival (x int);\n"}
+    with fresh_database(postgres_server) as dsn:
+        assert postgres_server.migrate(dbname_of(dsn)).code == 0
+        assert "0002_late_arrival" not in _applied(dsn)
+        run = postgres_server.migrate(dbname_of(dsn), late)
+        assert run.code == 0, run.output
+        assert "+ 0002_late_arrival" in run.output
+        assert _applied(dsn) == sorted([*ALL, "0002_late_arrival"])
+        with psycopg.connect(dsn) as conn:
+            row = conn.execute("SELECT to_regclass('public.late_arrival')").fetchone()
+        assert row == ("late_arrival",)
