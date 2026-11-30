@@ -5,11 +5,11 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Request
-from starlette.status import HTTP_202_ACCEPTED
+from fastapi import APIRouter, HTTPException, Request
+from starlette.status import HTTP_202_ACCEPTED, HTTP_404_NOT_FOUND
 
 from gridlock_contracts.messages import ReportReceived, encode
-from gridlock_contracts.models import ReportCreateRequest, ReportCreateResponse
+from gridlock_contracts.models import ReportCreateRequest, ReportCreateResponse, ReportDetail
 from gridlock_ingest import outbox, repository
 
 router = APIRouter()
@@ -49,3 +49,14 @@ async def create_report(payload: ReportCreateRequest, request: Request) -> Repor
         body=body,
     )
     return ReportCreateResponse(report_id=event.report_id, received_at=event.received_at)
+
+
+@router.get("/api/reports/{report_id}")
+async def get_report(report_id: uuid.UUID, request: Request) -> ReportDetail:
+    services = request.app.state.services
+    row = await repository.get_report_detail(
+        services.pool, report_id, statement_timeout_ms=services.settings.statement_timeout_ms
+    )
+    if row is None:
+        raise HTTPException(status_code=HTTP_404_NOT_FOUND, detail="report not found")
+    return ReportDetail.model_validate(row)

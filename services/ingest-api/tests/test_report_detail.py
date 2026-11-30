@@ -29,7 +29,11 @@ TRIAGE_FIELDS = (
 
 def _chunks() -> list[dict[str, Any]]:
     return [
-        {"landmark_id": str(uuid.uuid4()), "text": "Soweto Clinic, Vilakazi St", "similarity": 0.91},
+        {
+            "landmark_id": str(uuid.uuid4()),
+            "text": "Soweto Clinic, Vilakazi St",
+            "similarity": 0.91,
+        },
         {"landmark_id": str(uuid.uuid4()), "text": "Soweto Clinic annex", "similarity": 0.88},
     ]
 

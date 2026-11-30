@@ -108,3 +108,52 @@ async def claim_pending(
         (min_age, batch_size),
     )
     return [PendingEvent(*row) for row in await cursor.fetchall()]
+
+
+_REPORT_DETAIL_SQL = """
+SELECT r.id AS report_id,
+       r.incident_id,
+       tr.tier::text AS tier,
+       tr.reason,
+       CASE WHEN r.incident_id IS NULL THEN 1
+            ELSE (SELECT count(*) FROM reports o WHERE o.incident_id = r.incident_id)
+       END AS corroboration_count,
+       tr.grid_cell::text AS grid_cell,
+       COALESCE(tr.location_confidence::text, 'UNKNOWN') AS location_confidence,
+       r.state::text AS state,
+       r.received_at,
+       r.description,
+       tr.failure_reason,
+       CASE WHEN r.reported_coords IS NULL THEN NULL
+            ELSE jsonb_build_object('lat', ST_Y(r.reported_coords::geometry),
+                                    'lon', ST_X(r.reported_coords::geometry))
+       END AS reported_coords,
+       r.reported_landmark,
+       r.category_hint,
+       tr.evidence,
+       CASE WHEN tr.resolved_coords IS NULL THEN NULL
+            ELSE jsonb_build_object('lat', ST_Y(tr.resolved_coords::geometry),
+                                    'lon', ST_X(tr.resolved_coords::geometry))
+       END AS resolved_coords,
+       tr.model_id,
+       tr.prompt_version
+  FROM reports r
+  LEFT JOIN triage_results tr ON tr.report_id = r.id
+ WHERE r.id = %s
+"""
+
+
+async def get_report_detail(
+    pool: AsyncConnectionPool, report_id: uuid.UUID, *, statement_timeout_ms: int
+) -> dict[str, Any] | None:
+    """One report with its triage result if it has one, as the ReportDetail fields; None if unknown.
+
+    "Untriaged" is the absence of a triage_results row, not state = RECEIVED."""
+    async with pool.connection() as conn, conn.transaction():
+        await _statement_timeout(conn, statement_timeout_ms)
+        cursor = await conn.execute(_REPORT_DETAIL_SQL, (report_id,))  # type: ignore[arg-type]
+        row = await cursor.fetchone()
+        if row is None:
+            return None
+        names = [column.name for column in cursor.description or ()]
+        return dict(zip(names, row, strict=True))
