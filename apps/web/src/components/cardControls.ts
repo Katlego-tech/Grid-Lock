@@ -9,5 +9,6 @@ export interface CardControls {
   failures: ReadonlyMap<string, AckFailure>;
   setExpanded: (groupId: string, open: boolean) => void;
   ackStarted: (key: string) => void;
-  ackSettled: (key: string, outcome: AckOutcome) => void;
+  /** `reportIds` are the reports the card held when the button was pressed. */
+  ackSettled: (key: string, reportIds: readonly string[], outcome: AckOutcome) => void;
 }

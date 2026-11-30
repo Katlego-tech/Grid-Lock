@@ -15,8 +15,8 @@ export function RankedQueue({ bands, lastSuccessAt, now, controls }: RankedQueue
   if (bands.length === 0) return <EmptyQueue lastSuccessAt={lastSuccessAt} />;
   return (
     <div className="flex flex-col gap-3.5">
-      {bands.map((band) => (
-        <TierBand key={band.tier} band={band} now={now} controls={controls} />
+      {bands.map((band, index) => (
+        <TierBand key={`${index}-${band.tier}`} band={band} now={now} controls={controls} />
       ))}
     </div>
   );

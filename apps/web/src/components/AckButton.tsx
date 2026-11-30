@@ -10,6 +10,7 @@ export interface AckButtonProps {
   /** The id of the element whose text says which report this acknowledges. */
   describedBy: string;
   onStart: () => void;
+  /** Called with the props as they were when pressed, so a card that changed meanwhile is not mistaken for the one acknowledged. */
   onSettled: (outcome: AckOutcome) => void;
 }
 

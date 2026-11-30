@@ -1,5 +1,5 @@
 import type { QueueGroup } from "../queue";
-import { formatClock } from "../queue";
+import { expanderLabel, formatClock } from "../queue";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
 
 const FOOTNOTE =
@@ -19,7 +19,7 @@ export function GroupReports({ group, open, onOpenChange }: GroupReportsProps) {
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} className="contents">
       <CollapsibleTrigger className="col-span-full inline-flex min-h-hit cursor-pointer items-center gap-1.5 justify-self-start text-sm font-bold text-ink underline underline-offset-[3px]">
-        {open ? `▾ Hide the ${group.size} reports` : `▸ Show the ${group.size} reports`}
+        {expanderLabel(group.size, open)}
       </CollapsibleTrigger>
       <CollapsibleContent className="col-span-full mt-0.5 rounded-[4px] bg-surface-sunk px-3.5 py-3">
         <ol className="grid list-none gap-2">

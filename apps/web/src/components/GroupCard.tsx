@@ -2,7 +2,7 @@ import type { Tier } from "@gridlock/contracts";
 import { useId } from "react";
 
 import { ACK_FAILURE_COPY } from "../ack";
-import { ackTarget, type QueueGroup } from "../queue";
+import { ackTarget, ackVariant, type QueueGroup } from "../queue";
 import { AckButton } from "./AckButton";
 import { CardMeta } from "./CardMeta";
 import type { CardControls } from "./cardControls";
@@ -36,10 +36,16 @@ export function GroupCard({ group, tier, now, controls }: GroupCardProps) {
       </div>
       <AckButton
         target={ackTarget(group)}
-        variant={tier === "CRITICAL_DISPATCH" ? "primary" : "outline"}
+        variant={ackVariant(tier)}
         describedBy={headlineId}
         onStart={() => controls.ackStarted(group.groupId)}
-        onSettled={(outcome) => controls.ackSettled(group.groupId, outcome)}
+        onSettled={(outcome) =>
+          controls.ackSettled(
+            group.groupId,
+            group.items.map((item) => item.report_id),
+            outcome,
+          )
+        }
       />
       {group.size >= 2 ? (
         <GroupReports

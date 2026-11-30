@@ -37,7 +37,7 @@ export function ReviewItem({ item, now, controls }: ReviewItemProps) {
           variant="outline"
           describedBy={headlineId}
           onStart={() => controls.ackStarted(item.report_id)}
-          onSettled={(outcome) => controls.ackSettled(item.report_id, outcome)}
+          onSettled={(outcome) => controls.ackSettled(item.report_id, [item.report_id], outcome)}
         />
       </div>
       {failure === undefined ? null : (

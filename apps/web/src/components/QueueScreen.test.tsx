@@ -922,3 +922,76 @@ describe("the expander", () => {
     expect(within(card(ROOF_REASON)).queryByRole("listitem")).toBeNull();
   });
 });
+
+describe("acknowledge: hiding follows what was acknowledged", () => {
+  const FRESH = "a third report that was never acknowledged";
+
+  function newRoofReport(): QueueItem {
+    return report({
+      incident_id: "inc-roof",
+      tier: "URGENT",
+      reason: ROOF_REASON,
+      corroboration_count: 3,
+      received_at: stamp(21, 47),
+      description: FRESH,
+    });
+  }
+
+  it("shows the card again when a new report joins an acknowledged incident", async () => {
+    const { roofA, roofB } = await mountAck();
+    await press(ackButtonOf(ROOF_REASON));
+    expect(screen.queryByRole("article", { name: ROOF_REASON })).toBeNull();
+
+    // The next poll still lists the two acknowledged reports, and a third one joined.
+    world.active = [...world.active, newRoofReport()];
+    await advance(2000);
+    const roof = card(ROOF_REASON);
+    await press(within(roof).getByRole("button", { name: "▸ Show the 3 reports" }));
+    expect(
+      within(roof)
+        .getAllByRole("listitem")
+        .map((li) => li.querySelector("q")?.textContent),
+    ).toContain(FRESH);
+    expect(ackButtonOf(ROOF_REASON)).toHaveTextContent("Acknowledge all 3");
+
+    // And without the two acknowledged ones, the new report alone is still shown.
+    world.active = world.active.filter((item) => item !== roofA && item !== roofB);
+    await advance(2000);
+    expect(within(card(ROOF_REASON)).getByRole("button", { name: "Acknowledge" })).toBeEnabled();
+  });
+
+  it("does not hide a report that joined while the acknowledge was in flight", async () => {
+    await mountAck();
+    const answer = deferred<Response>();
+    world.post = () => answer.promise;
+    await press(ackButtonOf(ROOF_REASON));
+
+    world.active = [...world.active, newRoofReport()];
+    await advance(2000);
+    await act(async () => {
+      answer.resolve(reply({ state: "ACKNOWLEDGED" }, 200));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(card(ROOF_REASON)).toBeInTheDocument();
+    expect(ackButtonOf(ROOF_REASON)).toHaveTextContent("Acknowledge all 3");
+  });
+});
+
+describe("a tier that appears in two runs", () => {
+  it("renders both bands and the tally without duplicate keys", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    world = freshWorld(
+      [
+        report({ tier: "CRITICAL_DISPATCH", reason: "first critical" }),
+        report({ tier: "URGENT", reason: "an urgent one" }),
+        report({ tier: "CRITICAL_DISPATCH", reason: "second critical" }),
+      ],
+      [],
+    );
+    await mountAt(at(21, 48, 0), 0);
+    expect(bands()).toHaveLength(3);
+    expect(tally()).toEqual(["CRIT1", "URG1", "CRIT1"]);
+    expect(errors.mock.calls.filter((call) => String(call[0]).includes("same key"))).toEqual([]);
+    errors.mockRestore();
+  });
+});

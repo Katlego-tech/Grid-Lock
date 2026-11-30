@@ -2,6 +2,7 @@ import type { TierBand } from "../queue";
 import type { Connection } from "../usePolledQueue";
 import { Mark } from "../Mark";
 import { LiveIndicator } from "./LiveIndicator";
+import { PageTitle } from "./PageTitle";
 import { TierTally } from "./TierTally";
 
 export interface TopBarProps {
@@ -22,9 +23,7 @@ export function TopBar({ bands, connection, lastSuccessAt, now }: TopBarProps) {
         <Mark />
         GridLock
       </a>
-      <h1 id="page-title" className="text-md font-normal text-bar-muted">
-        Responder queue
-      </h1>
+      <PageTitle />
       <TierTally bands={bands} />
       <LiveIndicator connection={connection} lastSuccessAt={lastSuccessAt} now={now} />
     </header>

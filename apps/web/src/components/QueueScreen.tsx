@@ -15,32 +15,44 @@ import { TopBar } from "./TopBar";
 interface CardState {
   /** The snapshot these entries were last reconciled against. */
   seen: QueueSnapshot | null;
-  /** Acknowledged here: hidden until a snapshot stops listing them. */
-  hidden: ReadonlySet<string>;
+  /**
+   * The report_ids acknowledged here. A card or review item is hidden only while every report it
+   * holds is in this set, so a report that joins an acknowledged incident still shows. An id is
+   * dropped once no snapshot item carries it.
+   */
+  acked: ReadonlySet<string>;
   failures: ReadonlyMap<string, AckFailure>;
   expanded: ReadonlySet<string>;
 }
 
 const NO_CARD_STATE: CardState = {
   seen: null,
-  hidden: new Set(),
+  acked: new Set(),
   failures: new Map(),
   expanded: new Set(),
 };
 
-function keysIn(bands: readonly TierBand[], snapshot: QueueSnapshot): Set<string> {
+/** The card and review-item keys the snapshot holds, and the report ids it carries. */
+function presentIn(bands: readonly TierBand[], snapshot: QueueSnapshot | null) {
   const keys = new Set<string>();
+  const reportIds = new Set<string>();
+  if (snapshot === null) return { keys, reportIds };
   for (const band of bands) for (const group of band.groups) keys.add(group.groupId);
   for (const item of snapshot.review) keys.add(item.report_id);
-  return keys;
+  for (const item of [...snapshot.active, ...snapshot.review]) reportIds.add(item.report_id);
+  return { keys, reportIds };
 }
 
-function reconcile(state: CardState, snapshot: QueueSnapshot | null, present: Set<string>) {
+function reconcile(
+  state: CardState,
+  snapshot: QueueSnapshot | null,
+  { keys: present, reportIds }: { keys: Set<string>; reportIds: Set<string> },
+) {
   const failures = new Map<string, AckFailure>();
   for (const [key, failure] of state.failures) if (present.has(key)) failures.set(key, failure);
   return {
     seen: snapshot,
-    hidden: new Set([...state.hidden].filter((key) => present.has(key))),
+    acked: new Set([...state.acked].filter((id) => reportIds.has(id))),
     failures,
     expanded: new Set([...state.expanded].filter((key) => present.has(key))),
   };
@@ -64,7 +76,7 @@ export function QueueScreen() {
   let cards = stored;
   if (stored.seen !== snapshot) {
     // A new snapshot arrived: forget what it no longer lists (adjusting state while rendering).
-    cards = reconcile(stored, snapshot, snapshot === null ? new Set() : keysIn(bands, snapshot));
+    cards = reconcile(stored, snapshot, presentIn(bands, snapshot));
     setStored(cards);
   }
 
@@ -73,14 +85,16 @@ export function QueueScreen() {
       bands
         .map((band) => ({
           ...band,
-          groups: band.groups.filter((group) => !cards.hidden.has(group.groupId)),
+          groups: band.groups.filter(
+            (group) => !group.items.every((item) => cards.acked.has(item.report_id)),
+          ),
         }))
         .filter((band) => band.groups.length > 0),
-    [bands, cards.hidden],
+    [bands, cards.acked],
   );
   const visibleReview = useMemo(
-    () => (snapshot?.review ?? []).filter((item) => !cards.hidden.has(item.report_id)),
-    [snapshot, cards.hidden],
+    () => (snapshot?.review ?? []).filter((item) => !cards.acked.has(item.report_id)),
+    [snapshot, cards.acked],
   );
 
   const controls: CardControls = {
@@ -97,12 +111,12 @@ export function QueueScreen() {
         failures.delete(key);
         return { ...state, failures };
       }),
-    ackSettled: (key: string, outcome: AckOutcome) => {
+    ackSettled: (key: string, reportIds: readonly string[], outcome: AckOutcome) => {
       setStored((state) => {
         const failures = new Map(state.failures);
         if (outcome === "removed") {
           failures.delete(key);
-          return { ...state, hidden: new Set(state.hidden).add(key), failures };
+          return { ...state, acked: new Set([...state.acked, ...reportIds]), failures };
         }
         failures.set(key, outcome);
         return { ...state, failures };

@@ -133,6 +133,26 @@ export function reviewAckTarget(item: Pick<QueueItem, "report_id">): AckTarget {
   return { kind: "report", id: item.report_id, label: "Acknowledge" };
 }
 
+/** The corroboration dots on a card: one per report, no more than three (section 6.3, "Dots"). */
+export function dotCount(corroborationCount: number): number {
+  return Math.min(corroborationCount, 3);
+}
+
+/** `1 report` / `{n} reports` (section 6.3, "Count"). */
+export function reportCountLabel(n: number): string {
+  return n === 1 ? "1 report" : `${n} reports`;
+}
+
+/** The expander's label for `size` open reports (section 6.3, "Expander"). */
+export function expanderLabel(size: number, open: boolean): string {
+  return open ? `▾ Hide the ${size} reports` : `▸ Show the ${size} reports`;
+}
+
+/** Filled in the CRITICAL_DISPATCH band, outlined elsewhere (section 6.3, "Emphasis"). */
+export function ackVariant(tier: Tier): "primary" | "outline" {
+  return tier === "CRITICAL_DISPATCH" ? "primary" : "outline";
+}
+
 /** `{age}` and `{elapsed}` (section 6.3, "Formats"): floored; negative skew clamps to zero. */
 export function formatAge(ms: number): string {
   const seconds = Math.floor(Math.max(0, ms) / 1000);
