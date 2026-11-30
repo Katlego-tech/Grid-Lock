@@ -121,7 +121,8 @@ stateDiagram-v2
   report stays until the server answers `202` or `4xx`. No exponential backoff — one phone sends one
   report.
 - **Every attempt carries the same `Idempotency-Key`** header (the `PendingSubmission`'s UUID, a
-  v4). It is what lets a retry after a lost response be recognised as the same report: the server
+  v4 from `expo-crypto`'s `randomUUID()`, in the hyphenated 8-4-4-4-12 form ingest.md §4.3 requires,
+  sent unchanged). It is what lets a retry after a lost response be recognised as the same report: the server
   answers it with the first report's `202` (ingest.md §4.3). The key is minted **once**, when the
   `PendingSubmission` is saved (state `Saved`), and reused unchanged for every retry of that saved
   submission. Any edit to the content — for example after `Rejected`, text kept and edited, then
