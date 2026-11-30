@@ -606,7 +606,7 @@ describe("frame D: connection lost and an acknowledge that failed", () => {
     expect(tally()).toEqual(["CRIT1", "URG1"]);
     const notice = screen.getByRole("status");
     expect(notice.textContent).toBe(
-      "Can't reach GridLock.This list is from 21:48:12 and may be out of date. Reports sent since then are not shown. Retrying every 2 seconds.",
+      "Can't reach GridLock. This list is from 21:48:12 and may be out of date. Reports sent since then are not shown. Retrying every 2 seconds.",
     );
     expect(notice.querySelector("time")).toHaveTextContent("21:48:12");
     expect(screen.getByRole("main")).toContainElement(notice);
@@ -676,7 +676,7 @@ describe("before the first poll answers", () => {
     render(<QueueScreen />);
     await advance(0);
     expect(screen.getByRole("status").textContent).toBe(
-      "Can't reach GridLock.No reports have loaded yet. Retrying every 2 seconds.",
+      "Can't reach GridLock. No reports have loaded yet. Retrying every 2 seconds.",
     );
     expect(screen.queryByRole("complementary")).toBeNull();
     expect(screen.queryByRole("region")).toBeNull();
