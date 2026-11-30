@@ -24,7 +24,7 @@ module.exports = tseslint.config(
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },
   {
-    files: ["**/*.test.{ts,tsx}"],
+    files: ["**/*.test.{ts,tsx}", "jest.setup.js"],
     languageOptions: { globals: globals.jest },
   },
 );
