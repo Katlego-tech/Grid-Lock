@@ -22,6 +22,8 @@ export function ReviewStrip({ items, now, controls }: ReviewStripProps) {
   const headingId = useId();
   const [open, setOpen] = useState(false);
   const count = items.length;
+  // Hidden by default (section 5): once the strip empties, the next item arrives closed.
+  if (open && count === 0) setOpen(false);
   const subline = stripSubline(items, now);
 
   return (
@@ -42,7 +44,10 @@ export function ReviewStrip({ items, now, controls }: ReviewStripProps) {
             {subline === null ? null : <p className="text-[13px] text-ink-muted">{subline}</p>}
           </div>
           {count === 0 ? null : (
-            <CollapsibleTrigger className="min-h-hit min-w-hit cursor-pointer px-3.5 text-[15px] font-bold underline underline-offset-[3px]">
+            <CollapsibleTrigger
+              aria-describedby={headingId}
+              className="min-h-hit min-w-hit cursor-pointer px-3.5 text-[15px] font-bold underline underline-offset-[3px]"
+            >
               {open ? "Hide" : "Show"}
             </CollapsibleTrigger>
           )}

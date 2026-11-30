@@ -1214,6 +1214,36 @@ describe("frame F: the empty 375 px screen", () => {
     expect(within(empty).queryByRole("button")).toBeNull();
     expect(within(empty).queryByRole("listitem")).toBeNull();
   });
+
+  it("starts hidden again when a new item arrives after the strip emptied while open", async () => {
+    stubViewport(false);
+    const [first, second] = frameAReview();
+    world = freshWorld([], [first]);
+    await mountAt(at(21, 48, 27), 3);
+    world.poll = "serve";
+    await press(within(strip("1 needs review")).getByRole("button", { name: "Show" }));
+    world.review = [];
+    await press(within(strip("1 needs review")).getByRole("button", { name: "Acknowledge" }));
+    strip("Nothing needs review");
+    world.review = [second];
+    await advance(2_000);
+    const again = strip("1 needs review");
+    expect(within(again).getByRole("button", { name: "Show" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(within(again).queryByRole("listitem")).toBeNull();
+  });
+
+  it("names the Show/Hide button by the strip it opens", async () => {
+    stubViewport(false);
+    world = freshWorld([], frameAReview());
+    await mountAt(at(21, 48, 27), 3);
+    const aside = strip("2 need review");
+    expect(within(aside).getByRole("button", { name: "Show" })).toHaveAccessibleDescription(
+      "2 need review",
+    );
+  });
 });
 
 describe("375 px when the connection is lost", () => {
