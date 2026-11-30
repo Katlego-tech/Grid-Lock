@@ -4,7 +4,7 @@ import { formatClock } from "../queue";
 export function OfflineNotice({ lastSuccessAt }: { lastSuccessAt: Date | null }) {
   return (
     <p className="notice" role="status">
-      <strong>Can&apos;t reach GridLock.</strong>
+      <strong>Can&apos;t reach GridLock.</strong>{" "}
       {lastSuccessAt === null ? (
         <span>No reports have loaded yet. Retrying every 2 seconds.</span>
       ) : (

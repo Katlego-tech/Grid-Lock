@@ -10,7 +10,7 @@ describe("OfflineNotice", () => {
     expect(notice).toHaveClass("notice");
     expect(notice.querySelector("strong")).toHaveTextContent("Can't reach GridLock.");
     expect(notice.textContent).toBe(
-      "Can't reach GridLock." +
+      "Can't reach GridLock. " +
         "This list is from 21:48:12 and may be out of date. " +
         "Reports sent since then are not shown. Retrying every 2 seconds.",
     );
@@ -27,7 +27,7 @@ describe("OfflineNotice", () => {
     const notice = screen.getByRole("status");
     expect(notice.querySelector("strong")).toHaveTextContent("Can't reach GridLock.");
     expect(notice.textContent).toBe(
-      "Can't reach GridLock.No reports have loaded yet. Retrying every 2 seconds.",
+      "Can't reach GridLock. No reports have loaded yet. Retrying every 2 seconds.",
     );
     expect(notice.querySelector("time")).toBeNull();
   });

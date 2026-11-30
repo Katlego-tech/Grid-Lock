@@ -77,7 +77,7 @@ describe("App connection display", () => {
     const { container } = render(<App />);
     const notice = await screen.findByRole("status");
     expect(notice).toHaveTextContent(
-      "Can't reach GridLock.No reports have loaded yet. Retrying every 2 seconds.",
+      "Can't reach GridLock. No reports have loaded yet. Retrying every 2 seconds.",
     );
     expect(screen.getByRole("main")).toContainElement(notice);
     expect(container.querySelector(".live.offline")?.textContent).toMatch(/^Offline \d\d:\d\d$/);
