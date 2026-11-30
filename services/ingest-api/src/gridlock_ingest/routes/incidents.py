@@ -20,7 +20,10 @@ async def acknowledge_incident(
 ) -> IncidentAcknowledgeResponse:
     services = request.app.state.services
     ids = await repository.acknowledge_incident(
-        services.pool, incident_id, statement_timeout_ms=services.settings.statement_timeout_ms
+        services.pool,
+        incident_id,
+        statement_timeout_ms=services.settings.statement_timeout_ms,
+        pool_timeout=services.settings.pool_timeout,
     )
     if ids is None:
         raise HTTPException(HTTP_404_NOT_FOUND, "no such incident")

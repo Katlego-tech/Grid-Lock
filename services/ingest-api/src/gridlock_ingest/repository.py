@@ -112,13 +112,17 @@ async def claim_pending(
 
 
 async def acknowledge_report(
-    pool: AsyncConnectionPool, report_id: uuid.UUID, *, statement_timeout_ms: int
+    pool: AsyncConnectionPool,
+    report_id: uuid.UUID,
+    *,
+    statement_timeout_ms: int,
+    pool_timeout: float,
 ) -> bool | None:
     """Take one report: True if this call did, False if it was not open, None if no such report.
 
     The guarded UPDATE is the whole decision (ingest.md 5.1); the existence check runs only
     when it returned no row, to tell 404 from 409."""
-    async with pool.connection() as conn, conn.transaction():
+    async with pool.connection(timeout=pool_timeout) as conn, conn.transaction():
         await _statement_timeout(conn, statement_timeout_ms)
         cursor = await conn.execute(
             "UPDATE reports SET state = 'ACKNOWLEDGED'"
@@ -133,12 +137,16 @@ async def acknowledge_report(
 
 
 async def acknowledge_incident(
-    pool: AsyncConnectionPool, incident_id: uuid.UUID, *, statement_timeout_ms: int
+    pool: AsyncConnectionPool,
+    incident_id: uuid.UUID,
+    *,
+    statement_timeout_ms: int,
+    pool_timeout: float,
 ) -> list[uuid.UUID] | None:
     """Take every open report of an incident in one statement.
 
     Returns the ids taken (empty: none were open) or None if there is no such incident."""
-    async with pool.connection() as conn, conn.transaction():
+    async with pool.connection(timeout=pool_timeout) as conn, conn.transaction():
         await _statement_timeout(conn, statement_timeout_ms)
         cursor = await conn.execute(
             "UPDATE reports SET state = 'ACKNOWLEDGED'"

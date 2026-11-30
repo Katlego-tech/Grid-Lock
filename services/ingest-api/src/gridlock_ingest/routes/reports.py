@@ -61,7 +61,10 @@ async def create_report(payload: ReportCreateRequest, request: Request) -> Repor
 async def acknowledge_report(report_id: uuid.UUID, request: Request) -> ReportAcknowledgeResponse:
     services = request.app.state.services
     taken = await repository.acknowledge_report(
-        services.pool, report_id, statement_timeout_ms=services.settings.statement_timeout_ms
+        services.pool,
+        report_id,
+        statement_timeout_ms=services.settings.statement_timeout_ms,
+        pool_timeout=services.settings.pool_timeout,
     )
     if taken is None:
         raise HTTPException(HTTP_404_NOT_FOUND, "no such report")
