@@ -3,8 +3,9 @@
 docs/design/triage.md section 4, domain-model.md section 3. The result row goes in first (the
 database's trigger refuses TRIAGED or NEEDS_REVIEW without it), then the guarded
 `UPDATE reports SET state = :new WHERE id = :id AND state = 'RECEIVED'`. If that update
-matches nothing the transaction is rolled back and an error is raised, so no result row is
-left behind for a report that did not move.
+matches nothing because a responder acknowledged the report first (triage.md section 3,
+invariant 6), the result is still stored and the state stays as it is. A report that does not
+exist fails at the insert (foreign key), and the transaction is rolled back.
 """
 
 from __future__ import annotations
@@ -21,10 +22,6 @@ from psycopg_pool import AsyncConnectionPool
 
 from gridlock_contracts.enums import LocationConfidence, ReportState, Tier
 from gridlock_contracts.models import EvidenceChunk
-
-
-class StateUpdateRefused(RuntimeError):
-    """The report was not in RECEIVED, or does not exist; nothing was written."""
 
 
 @dataclass(frozen=True)
@@ -80,8 +77,11 @@ class Repository:
     async def close(self) -> None:
         await self._pool.close()
 
-    async def record(self, result: TriageRecord) -> None:
-        """Write the result and move the report, in one transaction, or raise."""
+    async def record(self, result: TriageRecord) -> bool:
+        """Write the result and move the report, in one transaction, or raise.
+
+        Returns whether the report moved; False means it was no longer RECEIVED (acknowledged
+        first), and the result was stored anyway."""
         async with self._pool.connection() as conn, conn.transaction():
             await conn.execute(
                 _INSERT,
@@ -100,7 +100,4 @@ class Repository:
             moved = await conn.execute(
                 _MOVE, {"new_state": result.new_state.value, "report_id": result.report_id}
             )
-            if moved.rowcount != 1:
-                raise StateUpdateRefused(
-                    f"report {result.report_id} is not in RECEIVED; its result was not kept"
-                )
+            return moved.rowcount == 1

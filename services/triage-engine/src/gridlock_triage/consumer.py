@@ -284,7 +284,12 @@ class TriageHandler:
             failure_reason=failure_reason,
             evidence=location.evidence,
         )
-        await self.repository.record(record)  # committed before anything is published
+        moved = await self.repository.record(record)  # committed before anything is published
+        if not moved:
+            logger.info(
+                "report %s was no longer RECEIVED; stored its result, state unchanged",
+                message.report_id,
+            )
         if isinstance(outcome, _Failed):
             # No queue is bound for report.needs_review in the MVP (domain-model.md section 6),
             # so it is not mandatory: a return would nack and dead-letter every failure.
@@ -314,15 +319,17 @@ class TriageHandler:
         scope = asyncio.timeout(self.model_timeout)
         try:
             async with scope:
-                return await self.chain.atriage(data)
-        except TimeoutError as exc:
-            if scope.expired():
-                return _Failed("model timed out")
-            return _Failed(f"model error: {type(exc).__name__}")  # the provider's own
+                output = await self.chain.atriage(data)
         except InvalidModelOutput as exc:
             return _Failed(f"invalid model output: {exc.raw}")
         except Exception as exc:
+            if scope.expired():  # our deadline passed, whatever the provider made of the cancel
+                return _Failed("model timed out")
             return _Failed(f"model error: {type(exc).__name__}")  # class name, never the message
+        if not output.reason.strip() or "\x00" in output.reason:
+            # The chain checks length only. A reason the database would refuse is not a reason.
+            return _Failed(f"invalid model output: {output.model_dump_json()}")
+        return output
 
 
 def build_chain(provider: str, model_id: str) -> TriageChain:
@@ -342,7 +349,7 @@ async def run(amqp_url: str, database_url: str, chain: TriageChain) -> None:
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop.set)
-    repository = await Repository.open(database_url)
+    repository = await Repository.open(database_url, max_size=PREFETCH)
     publisher = Publisher(amqp_url)
     try:
         await publisher.start()
