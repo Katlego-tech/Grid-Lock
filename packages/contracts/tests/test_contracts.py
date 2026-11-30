@@ -19,7 +19,18 @@ from pydantic import BaseModel, ValidationError
 
 from gridlock_contracts import geo, messages
 from gridlock_contracts.enums import LocationConfidence, ReportState, Tier
-from gridlock_contracts.models import Coordinates, EvidenceChunk, QueueItem, RetrievalResult
+from gridlock_contracts.models import (
+    Coordinates,
+    EvidenceChunk,
+    IncidentAcknowledgeResponse,
+    QueueItem,
+    QueueResponse,
+    ReportAcknowledgeResponse,
+    ReportCreateRequest,
+    ReportCreateResponse,
+    ReportDetail,
+    RetrievalResult,
+)
 
 # The issue's reference point: Vilakazi Street, Orlando West.
 LAT, LON = -26.2361, 27.9068
@@ -67,6 +78,32 @@ VALID: dict[type[BaseModel], dict[str, Any]] = {
         "evidence": [_chunk()],
     },
     QueueItem: _queue_item(),
+    ReportCreateRequest: {
+        "description": "break-in at the Spar on Vilakazi",
+        "coords": {"lat": LAT, "lon": LON},
+        "landmark": "Vilakazi Spar",
+        "category_hint": "crime",
+    },
+    ReportCreateResponse: {
+        "report_id": str(uuid.uuid4()),
+        "received_at": "2026-09-29T12:00:00.000000Z",
+    },
+    QueueResponse: {"items": [_queue_item(), _queue_item(incident_id=str(uuid.uuid4()))]},
+    ReportDetail: {
+        **_queue_item(),
+        "reported_coords": None,
+        "reported_landmark": "Vilakazi Spar",
+        "category_hint": None,
+        "evidence": [_chunk()],
+        "resolved_coords": {"lat": LAT, "lon": LON},
+        "model_id": "a-model",
+        "prompt_version": "triage-v1",
+    },
+    ReportAcknowledgeResponse: {"state": "ACKNOWLEDGED"},
+    IncidentAcknowledgeResponse: {
+        "state": "ACKNOWLEDGED",
+        "report_ids": [str(uuid.uuid4()), str(uuid.uuid4())],
+    },
     messages.ReportReceived: {
         "report_id": str(uuid.uuid4()),
         "description": "break-in at the Spar on Vilakazi",
@@ -337,6 +374,198 @@ def test_the_description_is_kept_verbatim() -> None:
 def test_a_timestamp_without_a_timezone_is_refused() -> None:
     with pytest.raises(ValidationError, match="received_at"):
         QueueItem.model_validate(_queue_item(received_at="2026-09-29T12:00:00"))
+
+
+# --- HTTP bodies: domain-model section 6 (ingest.md section 6.2) ---------------------------
+
+
+def _request(**overrides: Any) -> dict[str, Any]:
+    return {**VALID[ReportCreateRequest], **overrides}
+
+
+@pytest.mark.parametrize("description", ["", " ", "   ", "\n\t ", "\u00a0\u2003", "x" * 2001])
+def test_a_report_description_that_is_blank_or_oversize_is_refused(description: str) -> None:
+    with pytest.raises(ValidationError, match="description"):
+        ReportCreateRequest.model_validate(_request(description=description))
+
+
+def test_a_2000_character_description_is_accepted() -> None:
+    assert (
+        len(ReportCreateRequest.model_validate(_request(description="x" * 2000)).description)
+        == 2000
+    )
+
+
+def test_the_report_description_is_kept_unstripped() -> None:
+    raw = "  Two men  jumped the wall at no. 12\n  "
+    request = ReportCreateRequest.model_validate(_request(description=raw))
+    assert request.description == raw
+    assert json.loads(request.model_dump_json())["description"] == raw
+
+
+def test_a_request_with_only_a_description_is_valid() -> None:
+    request = ReportCreateRequest.model_validate({"description": "power line down"})
+    assert request.coords is None
+    assert request.landmark is None
+    assert request.category_hint is None
+
+
+def test_the_request_fields_are_exactly_the_ones_the_docs_state() -> None:
+    assert list(ReportCreateRequest.model_fields) == [
+        "description",
+        "coords",
+        "landmark",
+        "category_hint",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("field", "limit"),
+    [("landmark", 200), ("category_hint", 100)],
+)
+def test_landmark_and_category_hint_stop_at_their_limit(field: str, limit: int) -> None:
+    ReportCreateRequest.model_validate(_request(**{field: "x" * limit}))
+    with pytest.raises(ValidationError, match=field):
+        ReportCreateRequest.model_validate(_request(**{field: "x" * (limit + 1)}))
+
+
+@pytest.mark.parametrize("coords", [{"lat": 91, "lon": 0}, {"lat": 0, "lon": -180.5}, {"lat": LAT}])
+def test_request_coordinates_off_the_globe_are_refused(coords: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError, match="coords"):
+        ReportCreateRequest.model_validate(_request(coords=coords))
+
+
+def test_a_create_response_needs_a_timezone_and_a_uuid() -> None:
+    valid = VALID[ReportCreateResponse]
+    with pytest.raises(ValidationError, match="received_at"):
+        ReportCreateResponse.model_validate({**valid, "received_at": "2026-09-29T12:00:00"})
+    with pytest.raises(ValidationError, match="report_id"):
+        ReportCreateResponse.model_validate({**valid, "report_id": "not-a-uuid"})
+
+
+@pytest.mark.parametrize("model", [ReportAcknowledgeResponse, IncidentAcknowledgeResponse])
+@pytest.mark.parametrize("state", ["TRIAGED", "RESOLVED", "RECEIVED", "acknowledged", "", None])
+def test_an_acknowledge_response_states_nothing_but_acknowledged(
+    model: type[BaseModel], state: str | None
+) -> None:
+    with pytest.raises(ValidationError, match="state"):
+        model.model_validate({**VALID[model], "state": state})
+
+
+@pytest.mark.parametrize("model", [ReportAcknowledgeResponse, IncidentAcknowledgeResponse])
+def test_an_acknowledge_response_always_says_acknowledged_on_the_wire(
+    model: type[BaseModel],
+) -> None:
+    parsed = model.model_validate(VALID[model])
+    assert json.loads(parsed.model_dump_json())["state"] == "ACKNOWLEDGED"
+
+
+def test_an_incident_acknowledge_response_lists_uuids() -> None:
+    parsed = IncidentAcknowledgeResponse.model_validate(VALID[IncidentAcknowledgeResponse])
+    assert all(isinstance(r, uuid.UUID) for r in parsed.report_ids)
+    with pytest.raises(ValidationError, match="report_ids"):
+        IncidentAcknowledgeResponse.model_validate(
+            {**VALID[IncidentAcknowledgeResponse], "report_ids": ["spar-vilakazi"]}
+        )
+    with pytest.raises(ValidationError, match="report_ids"):
+        IncidentAcknowledgeResponse.model_validate({"state": "ACKNOWLEDGED"})
+
+
+def test_a_queue_response_holds_real_queue_items() -> None:
+    parsed = QueueResponse.model_validate(VALID[QueueResponse])
+    assert all(isinstance(item, QueueItem) for item in parsed.items)
+    assert QueueResponse.model_validate({"items": []}).items == []
+
+
+def test_a_queue_response_refuses_an_item_that_places_an_unknown_location() -> None:
+    bad = _queue_item(location_confidence="UNKNOWN")  # still carries CELL
+    with pytest.raises(ValidationError, match="grid_cell"):
+        QueueResponse.model_validate({"items": [bad]})
+
+
+def _untriaged_detail(**overrides: Any) -> dict[str, Any]:
+    # No triage_results row: every triage field null, location_confidence the derived UNKNOWN.
+    detail: dict[str, Any] = {
+        **_queue_item(
+            tier=None,
+            reason=None,
+            grid_cell=None,
+            location_confidence="UNKNOWN",
+            state="RECEIVED",
+            failure_reason=None,
+        ),
+        "reported_coords": {"lat": LAT, "lon": LON},
+        "reported_landmark": None,
+        "category_hint": None,
+        "evidence": None,
+        "resolved_coords": None,
+        "model_id": None,
+        "prompt_version": None,
+    }
+    detail.update(overrides)
+    return detail
+
+
+def test_report_detail_is_the_queue_item_fields_plus_the_seven_the_docs_state() -> None:
+    extra = {
+        "reported_coords",
+        "reported_landmark",
+        "category_hint",
+        "evidence",
+        "resolved_coords",
+        "model_id",
+        "prompt_version",
+    }
+    assert set(ReportDetail.model_fields) == set(QueueItem.model_fields) | extra
+
+
+def test_an_untriaged_report_detail_has_every_triage_field_null() -> None:
+    parsed = ReportDetail.model_validate(_untriaged_detail())
+    assert parsed.evidence is None and parsed.model_id is None and parsed.prompt_version is None
+    assert parsed.location_confidence is LocationConfidence.UNKNOWN
+
+
+def test_an_acknowledged_before_triage_report_detail_is_still_untriaged() -> None:
+    assert ReportDetail.model_validate(_untriaged_detail(state="ACKNOWLEDGED")).tier is None
+
+
+def test_a_failed_triage_keeps_whatever_evidence_it_retrieved() -> None:
+    failed: dict[str, Any] = {
+        **_untriaged_detail(state="NEEDS_REVIEW", failure_reason="model timed out"),
+        "evidence": [],
+        "model_id": "a-model",
+        "prompt_version": "triage-v1",
+    }
+    assert ReportDetail.model_validate(failed).evidence == []
+    with_chunk = {**failed, "evidence": [_chunk()]}
+    assert len(ReportDetail.model_validate(with_chunk).evidence or []) == 1
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"model_id": "a-model"},  # one of the pair without the other
+        {"prompt_version": "triage-v1"},
+        {"model_id": "a-model", "prompt_version": "triage-v1"},  # a result, but no evidence
+        {"evidence": []},  # evidence without a result
+        {"model_id": " ", "prompt_version": "triage-v1", "evidence": []},  # blank id
+    ],
+)
+def test_a_report_detail_is_either_triaged_or_not_never_half(overrides: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        ReportDetail.model_validate(_untriaged_detail(**overrides))
+
+
+@pytest.mark.parametrize("confidence", ["AMBIGUOUS", "UNKNOWN"])
+def test_an_unresolved_report_detail_carries_no_resolved_coordinates(confidence: str) -> None:
+    detail = {
+        **VALID[ReportDetail],
+        "location_confidence": confidence,
+        "grid_cell": None,
+        "resolved_coords": {"lat": LAT, "lon": LON},
+    }
+    with pytest.raises(ValidationError, match="resolved_coords"):
+        ReportDetail.model_validate(detail)
 
 
 # --- messages: routing and the report.triaged location rule --------------------------------

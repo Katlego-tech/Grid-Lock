@@ -9,7 +9,7 @@ not three hops later.
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
@@ -128,3 +128,68 @@ class QueueItem(ContractModel):
     def _never_places_an_unresolved_report(self) -> QueueItem:
         refuse_unresolved_location(self.location_confidence, grid_cell=self.grid_cell)
         return self
+
+
+class ReportCreateRequest(ContractModel):
+    """The POST /api/reports body (ingest.md section 6.2); optional fields stay optional."""
+
+    description: NonBlankText = Field(..., min_length=1, max_length=2000)
+    coords: Coordinates | None = None
+    landmark: str | None = Field(None, max_length=200)
+    category_hint: str | None = Field(None, max_length=100)
+
+
+class ReportCreateResponse(ContractModel):
+    """The 202 body of POST /api/reports, and its Idempotency-Key replay (ingest.md section 6.2)."""
+
+    report_id: UUID
+    received_at: AwareDatetime
+
+
+class QueueResponse(ContractModel):
+    """The 200 body of GET /api/queue (ingest.md section 6.2)."""
+
+    items: list[QueueItem]
+
+
+class ReportDetail(QueueItem):
+    """The 200 body of GET /api/reports/{id} (ingest.md section 6.2): responder-facing.
+
+    Every QueueItem field plus seven. "Untriaged" means no triage result exists (also for a
+    report acknowledged before triage): then tier, reason, grid_cell, resolved_coords,
+    model_id, prompt_version, failure_reason and evidence are null, and location_confidence
+    is UNKNOWN, derived as in the queue rather than stored. Once a result exists, evidence is
+    the stored array -- [] if nothing was retrieved, failed triages included.
+    """
+
+    reported_coords: Coordinates | None
+    reported_landmark: str | None
+    category_hint: str | None
+    evidence: list[EvidenceChunk] | None
+    resolved_coords: Coordinates | None
+    model_id: NonBlankText | None
+    prompt_version: NonBlankText | None
+
+    @model_validator(mode="after")
+    def _is_triaged_or_not_never_half(self) -> ReportDetail:
+        result = (self.model_id, self.prompt_version, self.evidence)
+        if any(value is None for value in result) and any(v is not None for v in result):
+            raise ValueError(
+                "model_id, prompt_version and evidence are all set (a triage result exists) "
+                "or all null (none does)"
+            )
+        refuse_unresolved_location(self.location_confidence, resolved_coords=self.resolved_coords)
+        return self
+
+
+class ReportAcknowledgeResponse(ContractModel):
+    """The 200 body of POST /api/reports/{id}/acknowledge (domain-model section 6)."""
+
+    state: Literal[ReportState.ACKNOWLEDGED]
+
+
+class IncidentAcknowledgeResponse(ContractModel):
+    """The 200 body of POST /api/incidents/{id}/acknowledge (domain-model section 6)."""
+
+    state: Literal[ReportState.ACKNOWLEDGED]
+    report_ids: list[UUID]

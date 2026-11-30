@@ -235,45 +235,64 @@ Exactly domain-model §6; restated here with the codes this service returns.
 | `POST` | `/api/reports` | `ReportCreateRequest` | `202 ReportCreateResponse` · `422` |
 | `GET` | `/api/queue` | `?state=active\|needs_review` (default `active`), `?limit=` 1..200 (default 50) | `200 {items: QueueItem[]}` · `422` on an unknown `state` or out-of-range `limit` |
 | `GET` | `/api/reports/{id}` | — | `200 ReportDetail` · `404` |
-| `POST` | `/api/reports/{id}/acknowledge` | — | `200 {state: "ACKNOWLEDGED"}` · `404` · `409` |
-| `POST` | `/api/incidents/{id}/acknowledge` | — | `200 {state: "ACKNOWLEDGED", report_ids: UUID[]}` · `404` · `409` |
+| `POST` | `/api/reports/{id}/acknowledge` | — | `200 ReportAcknowledgeResponse {state: "ACKNOWLEDGED"}` · `404` · `409` |
+| `POST` | `/api/incidents/{id}/acknowledge` | — | `200 IncidentAcknowledgeResponse {state: "ACKNOWLEDGED", report_ids: UUID[]}` · `404` · `409` |
 
 ### 6.2 Payloads
 
 ```python
-from datetime import datetime
-from typing import Literal
-from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-from gridlock_contracts.models import Coordinates, QueueItem  # never re-declared here
+# These models live in packages/contracts/gridlock_contracts/models.py. ingest-api imports
+# them and never re-declares them; the text below is the spec they implement.
+from gridlock_contracts.models import (
+    Coordinates,
+    QueueItem,
+    QueueResponse,
+    ReportAcknowledgeResponse,
+    IncidentAcknowledgeResponse,
+    ReportCreateRequest,
+    ReportCreateResponse,
+)
 
-class ReportCreateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    description: str = Field(..., min_length=1, max_length=2000)
+class ReportCreateRequest(ContractModel):
+    description: NonBlankText = Field(..., min_length=1, max_length=2000)  # original, unstripped — it is evidence
     coords: Coordinates | None = None
     landmark: str | None = Field(None, max_length=200)
     category_hint: str | None = Field(None, max_length=100)
 
-    @field_validator("description")
-    @classmethod
-    def not_blank(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("description is blank")
-        return v  # the original, unstripped — it is evidence
-
-class ReportCreateResponse(BaseModel):
+class ReportCreateResponse(ContractModel):
     report_id: UUID
-    received_at: datetime
+    received_at: AwareDatetime
 
-class QueueResponse(BaseModel):
+class QueueResponse(ContractModel):
     items: list[QueueItem]
 
+class ReportAcknowledgeResponse(ContractModel):
+    state: Literal["ACKNOWLEDGED"]
+
+class IncidentAcknowledgeResponse(ContractModel):
+    state: Literal["ACKNOWLEDGED"]
+    report_ids: list[UUID]
+
+# Not a contract: a query parameter, so it stays in ingest-api.
 QueueState = Literal["active", "needs_review"]
 ```
 
-`ReportDetail` is the `QueueItem` fields plus `reported_coords`, `reported_landmark`,
-`category_hint`, `evidence`, `resolved_coords`, `model_id` and `prompt_version` —
-every one a column that already exists in domain-model §3.
+`ReportDetail` (also in `gridlock_contracts.models`) is the `QueueItem` fields plus
+`reported_coords`, `reported_landmark`, `category_hint`, `evidence`, `resolved_coords`, `model_id`
+and `prompt_version` — every one a column that already exists in domain-model §3. When no
+`triage_results` row exists (a `RECEIVED` report, or one acknowledged before triage), `tier`,
+`reason`, `grid_cell`, `resolved_coords`, `model_id`, `prompt_version`, `failure_reason` and
+`evidence` are `null`, and `location_confidence` is `UNKNOWN`, derived as in the queue query, not
+stored. Once a result exists, `evidence` is the stored array: `[]` when nothing was retrieved,
+failed triages included. `GET /api/reports/{id}` is responder-facing full detail; the console is
+its only consumer for now. A reporter-facing lookup is undesigned (reporter-app.md §10) and, if
+designed, gets its own shape.
+
+What the contracts deliberately leave out:
+
+- **`422` bodies.** Clients branch on the status code of a `422` and never parse its body.
+- **Acknowledge requests.** Both acknowledge calls carry no body.
+- **`Idempotency-Key`.** A request header (a UUID, specified with T047), not a body field.
 
 ### 6.3 Queue queries
 

@@ -46,6 +46,12 @@ def test_every_model_and_enum_is_emitted_once_by_name() -> None:
             "EvidenceChunk",
             "RetrievalResult",
             "QueueItem",
+            "ReportCreateRequest",
+            "ReportCreateResponse",
+            "QueueResponse",
+            "ReportDetail",
+            "ReportAcknowledgeResponse",
+            "IncidentAcknowledgeResponse",
             *(model.__name__ for model in messages.PAYLOADS.values()),
             "Tier",
             "ReportState",
@@ -54,13 +60,37 @@ def test_every_model_and_enum_is_emitted_once_by_name() -> None:
     )
 
 
+REQUEST_BODIES = {"ReportCreateRequest"}
+
+
 def test_every_object_refuses_unknown_fields_and_requires_all_of_its_own() -> None:
     for name, definition in _schema()["$defs"].items():
         if definition.get("type") != "object":
             continue
         assert definition["additionalProperties"] is False, name
+        if name in REQUEST_BODIES:
+            continue  # a body a client sends: see the next test
         # Defaults included: the wire always carries the field, so a client may rely on it.
         assert sorted(definition["required"]) == sorted(definition["properties"]), name
+
+
+def test_a_request_body_requires_exactly_the_fields_without_a_default() -> None:
+    """A client sends it, so an optional field must stay optional in TypeScript (`coords?`)."""
+    defs = _schema()["$defs"]
+    assert set(REQUEST_BODIES) <= set(defs)
+    request = defs["ReportCreateRequest"]
+    assert request["required"] == ["description"]
+    assert sorted(request["properties"]) == ["category_hint", "coords", "description", "landmark"]
+    for field in ("coords", "landmark", "category_hint"):
+        assert "default" in request["properties"][field], field
+    assert request["properties"]["description"]["maxLength"] == 2000
+    assert request["properties"]["description"]["minLength"] == 1
+
+
+def test_an_acknowledge_response_states_the_const_acknowledged() -> None:
+    defs = _schema()["$defs"]
+    for name in ("ReportAcknowledgeResponse", "IncidentAcknowledgeResponse"):
+        assert defs[name]["properties"]["state"]["const"] == "ACKNOWLEDGED", name
 
 
 def _paths_with_titles(node: object, path: str) -> list[str]:
