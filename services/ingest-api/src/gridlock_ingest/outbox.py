@@ -19,7 +19,7 @@ from psycopg_pool import AsyncConnectionPool
 from gridlock_contracts.messages import decode, encode
 from gridlock_ingest import repository
 from gridlock_ingest.config import Settings
-from gridlock_ingest.publisher import Publisher
+from gridlock_ingest.publisher import Publisher, PublisherUnavailable, PublishFailed
 
 log = logging.getLogger(__name__)
 
@@ -47,7 +47,10 @@ async def publish_now(
         await _record(pool, settings, outbox_id, exc)
         return
     try:
-        async with pool.connection() as conn, conn.transaction():
+        async with (
+            pool.connection(timeout=settings.pool_timeout) as conn,
+            conn.transaction(),
+        ):
             await _timed(conn, settings.statement_timeout_ms)
             await repository.mark_published(conn, outbox_id)
     except Exception:
@@ -59,7 +62,10 @@ async def _record(
     pool: AsyncConnectionPool, settings: Settings, outbox_id: uuid.UUID, error: BaseException
 ) -> None:
     try:
-        async with pool.connection() as conn, conn.transaction():
+        async with (
+            pool.connection(timeout=settings.pool_timeout) as conn,
+            conn.transaction(),
+        ):
             await _timed(conn, settings.statement_timeout_ms)
             await repository.record_failure(conn, [outbox_id], error)
     except Exception:
@@ -81,8 +87,15 @@ async def sweep_once(
                 # Re-encoded through the contract, so the body is exactly what the fast path sends.
                 event = decode(row.event_type, json.dumps(row.payload).encode())
                 routing_key, body = encode(event)
-                await publisher.publish(routing_key, body, message_id=str(row.id))
             except Exception as exc:
+                # A row that cannot become a message fails alone: it must not hold up the rows
+                # behind it, and it is never dropped (it stays PENDING for a person to see).
+                log.error("outbox row %s cannot be encoded: %s", row.id, exc)
+                await repository.record_failure(conn, [row.id], exc)
+                continue
+            try:
+                await publisher.publish(routing_key, body, message_id=str(row.id))
+            except (PublisherUnavailable, PublishFailed) as exc:
                 log.warning("sweep could not publish %s: %s", row.id, exc)
                 await repository.record_failure(conn, [r.id for r in rows[index:]], exc)
                 break

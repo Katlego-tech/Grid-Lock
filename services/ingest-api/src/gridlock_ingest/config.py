@@ -27,6 +27,11 @@ class Settings:
     reconnect_initial: float = 0.5
     reconnect_max: float = 5.0
     pool_max_size: int = 10
+    # How long the request path waits for a pooled connection before failing: the ack budget
+    # (ingest.md section 4.2) cannot absorb the pool library's 30s default.
+    pool_timeout: float = 0.1
+    # Opening a new connection is not on the request path, so it may take longer.
+    connect_timeout: float = 2.0
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -59,4 +64,6 @@ class Settings:
             reconnect_initial=tunable("reconnect_initial", defaults.reconnect_initial),
             reconnect_max=tunable("reconnect_max", defaults.reconnect_max),
             pool_max_size=tunable("pool_max_size", defaults.pool_max_size),
+            pool_timeout=tunable("pool_timeout", defaults.pool_timeout),
+            connect_timeout=tunable("connect_timeout", defaults.connect_timeout),
         )
