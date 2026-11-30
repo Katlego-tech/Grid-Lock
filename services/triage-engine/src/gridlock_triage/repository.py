@@ -36,9 +36,9 @@ class TriageRecord:
     tier: Tier | None = None
     reason: str | None = None
     failure_reason: str | None = None
-    evidence: list[EvidenceChunk] = field(default_factory=lambda: [])
     grid_cell: str | None = None
     resolved_coords: Coordinates | None = None
+    evidence: list[EvidenceChunk] = field(default_factory=lambda: [])
 
     @property
     def new_state(self) -> ReportState:
@@ -104,13 +104,13 @@ class Repository:
                     "reason": result.reason,
                     "evidence": Jsonb([c.model_dump(mode="json") for c in result.evidence]),
                     "location_confidence": result.location_confidence.value,
+                    "grid_cell": result.grid_cell,
+                    "lon": coords.lon if (coords := result.resolved_coords) else None,
+                    "lat": coords.lat if coords else None,
                     "model_id": result.model_id,
                     "prompt_version": result.prompt_version,
                     "triaged_at": result.triaged_at,
                     "failure_reason": result.failure_reason,
-                    "grid_cell": result.grid_cell,
-                    "lat": result.resolved_coords.lat if result.resolved_coords else None,
-                    "lon": result.resolved_coords.lon if result.resolved_coords else None,
                 },
             )
             moved = await conn.execute(

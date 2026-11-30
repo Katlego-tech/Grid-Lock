@@ -36,6 +36,7 @@ from test_consumer import (
 )
 
 from gridlock_contracts.messages import EXCHANGE, ReportReceived, ReportTriaged, decode
+from gridlock_contracts.models import Coordinates
 from gridlock_triage.chain import TriageChainInput, TriageChainOutput
 from gridlock_triage.consumer import Handler
 from gridlock_triage.repository import Repository
@@ -110,6 +111,32 @@ async def test_a_redelivered_success_republishes_the_stored_fields(
     sent = decode("report.triaged", second.body)
     assert isinstance(sent, ReportTriaged)
     assert sent.report_id == report.report_id
+
+
+async def test_a_redelivered_gps_report_republishes_the_same_cell_and_coordinates(
+    clean_broker: Broker, database_url: str, db: Db
+) -> None:
+    coords = Coordinates(lat=-26.2041, lon=28.0473)
+    report = seed(db, coords)
+    chain = StubChain()
+    async with (
+        tap(clean_broker, "report.triaged") as published,
+        triaging(clean_broker, database_url, chain),
+    ):
+        await publish(clean_broker, report)
+        await wait_until(lambda: len(published) == 1, timeout=20)
+        await publish(clean_broker, report)
+        await wait_until(lambda: len(published) == 2, timeout=20)
+    assert len(chain.inputs) == 1
+    assert published[0] == published[1]
+    first = decode("report.triaged", published[0])
+    again = decode("report.triaged", published[1])
+    assert isinstance(first, ReportTriaged)
+    assert isinstance(again, ReportTriaged)
+    assert first.grid_cell is not None
+    assert first.resolved_coords is not None
+    assert (again.grid_cell, again.resolved_coords) == (first.grid_cell, first.resolved_coords)
+    assert first.resolved_coords == coords
 
 
 async def test_a_report_acknowledged_first_keeps_its_state_and_still_gets_a_result(
