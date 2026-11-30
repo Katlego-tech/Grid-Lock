@@ -161,6 +161,9 @@ stateDiagram-v2
 
 - **The report never waits for a location.** Send stays enabled in every location state; pressing
   it while `Locating` sends without coordinates.
+- Only the drawn transitions exist: choosing "Somewhere else" while `Asking` or `Locating` is
+  ignored (a wait of at most 10 s), and choosing "I'm there now" again from `Attached`, `Denied`
+  or `Unavailable` does nothing.
 - Permission is requested **only when "I'm there now" is chosen**, foreground only
   (`requestForegroundPermissionsAsync`), never at launch.
 - A fix is taken fresh after the choice (`getCurrentPositionAsync`, `Accuracy.Balanced`); a cached
