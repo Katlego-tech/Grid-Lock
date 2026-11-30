@@ -4,7 +4,7 @@
 #   docker compose up -d
 #
 # The four services (ingest-api, triage-engine, verifier, rag-index) join this file as
-# each one is built. Images are pinned to a release line, never `latest`.
+# each one is built. Pulled images are pinned by digest (infra/tests/test_image_pins.py).
 #
 # Check it came up:  docker compose ps -a   (postgres and rabbitmq "healthy";
 # db-migrate and rabbitmq-topology "exited (0)" once the schema and queues are loaded)
@@ -55,7 +55,7 @@ services:
     restart: "no"
 
   rabbitmq:
-    image: rabbitmq:4.1-management
+    image: rabbitmq:4.1.8-management@sha256:abcf6bc2eb4ff990bf041e605c485938739c5c98c513e0bc30a0ae9d0664be45
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?set RABBITMQ_DEFAULT_USER in .env (see .env.example)}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?set RABBITMQ_DEFAULT_PASS in .env (see .env.example)}
@@ -80,7 +80,7 @@ services:
   # skips creating RABBITMQ_DEFAULT_USER, leaving no user anything can log in as.
   # Importing is idempotent, so this is safe on every `up`.
   rabbitmq-topology:
-    image: curlimages/curl:8.11.1
+    image: curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
     depends_on:
       rabbitmq:
         condition: service_healthy
