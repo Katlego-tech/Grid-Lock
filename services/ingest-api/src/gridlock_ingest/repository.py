@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, LiteralString
 
 from psycopg import AsyncConnection
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from gridlock_contracts.messages import ReportReceived
+from gridlock_contracts.models import QueueItem
 
 OUTBOX_ERROR_LIMIT = 1000
 
@@ -108,3 +110,66 @@ async def claim_pending(
         (min_age, batch_size),
     )
     return [PendingEvent(*row) for row in await cursor.fetchall()]
+
+
+# ingest.md section 6.3, as written; only the parameter style (:limit -> %(limit)s) differs.
+_ACTIVE_QUEUE_SQL = """
+WITH open AS (
+  SELECT r.id AS report_id, r.incident_id, tr.tier, tr.reason, tr.grid_cell,
+         tr.location_confidence, r.state, r.received_at, r.description, tr.failure_reason,
+         COALESCE(r.incident_id, r.id) AS group_id,
+         CASE tr.tier WHEN 'CRITICAL_DISPATCH' THEN 1 WHEN 'URGENT' THEN 2
+                      WHEN 'ADVISORY' THEN 3 WHEN 'MONITOR' THEN 4 END AS tier_rank,
+         CASE WHEN r.incident_id IS NULL THEN 1
+              ELSE (SELECT COUNT(*) FROM reports x WHERE x.incident_id = r.incident_id)
+         END AS corroboration_count
+    FROM reports r
+    JOIN triage_results tr ON tr.report_id = r.id
+   WHERE r.state = 'TRIAGED'
+), keyed AS (
+  SELECT o.*, MIN(tier_rank)   OVER g AS group_tier,
+              MIN(received_at) OVER g AS group_oldest
+    FROM open o WINDOW g AS (PARTITION BY group_id)
+), ranked AS (
+  SELECT k.*, DENSE_RANK() OVER (ORDER BY group_tier, corroboration_count DESC,
+                                          group_oldest, group_id) AS group_rank
+    FROM keyed k
+)
+SELECT report_id, incident_id, tier, reason, corroboration_count, grid_cell,
+       location_confidence, state, received_at, description, failure_reason
+  FROM ranked
+ WHERE group_rank <= %(limit)s
+ ORDER BY group_rank, tier_rank, received_at
+"""
+
+_NEEDS_REVIEW_QUEUE_SQL = """
+SELECT r.id AS report_id, r.incident_id, NULL AS tier, NULL AS reason,
+       CASE WHEN r.incident_id IS NULL THEN 1
+            ELSE (SELECT COUNT(*) FROM reports x WHERE x.incident_id = r.incident_id)
+       END AS corroboration_count,
+       tr.grid_cell, COALESCE(tr.location_confidence, 'UNKNOWN') AS location_confidence,
+       r.state, r.received_at, r.description,
+       COALESCE(tr.failure_reason, 'not yet triaged') AS failure_reason
+  FROM reports r
+  LEFT JOIN triage_results tr ON tr.report_id = r.id
+ WHERE r.state = 'NEEDS_REVIEW'
+    OR (r.state = 'RECEIVED' AND r.received_at < now() - interval '5 seconds')
+ ORDER BY r.received_at ASC
+ LIMIT %(limit)s
+"""
+
+
+async def _queue(pool: AsyncConnectionPool, query: LiteralString, limit: int) -> list[QueueItem]:
+    async with pool.connection() as conn, conn.cursor(row_factory=dict_row) as cursor:
+        await cursor.execute(query, {"limit": limit})
+        return [QueueItem.model_validate(row) for row in await cursor.fetchall()]
+
+
+async def active_queue(pool: AsyncConnectionPool, limit: int) -> list[QueueItem]:
+    """Triaged reports, grouped by incident and ranked; `limit` counts groups."""
+    return await _queue(pool, _ACTIVE_QUEUE_SQL, limit)
+
+
+async def needs_review_queue(pool: AsyncConnectionPool, limit: int) -> list[QueueItem]:
+    """Failed triage, plus anything untriaged past the 5s budget; oldest first, not grouped."""
+    return await _queue(pool, _NEEDS_REVIEW_QUEUE_SQL, limit)

@@ -97,8 +97,6 @@ class Seed:
         self.conn.execute("UPDATE reports SET state = 'ACKNOWLEDGED' WHERE id = %s", (report_id,))
 
 
-
-
 async def get_queue(client: httpx.AsyncClient, **params: object) -> list[QueueItem]:
     response = await client.get("/api/queue", params={k: str(v) for k, v in params.items()})
     assert response.status_code == 200, response.text
@@ -148,7 +146,10 @@ async def test_corroboration_outranks_age(client: httpx.AsyncClient, db: Db) -> 
         s = Seed(conn)
         s.incident(incident)
         old_single = s.triaged(uid(1), "URGENT", 900)
-        pair = [s.triaged(uid(2), "URGENT", 20, incident), s.triaged(uid(3), "URGENT", 10, incident)]
+        pair = [
+            s.triaged(uid(2), "URGENT", 20, incident),
+            s.triaged(uid(3), "URGENT", 10, incident),
+        ]
 
     assert ids(await get_queue(client)) == [*pair, old_single]
 
@@ -230,9 +231,7 @@ async def test_corroboration_counts_every_report_of_the_incident_and_is_1_withou
     assert [i.corroboration_count for i in await get_queue(client, state="needs_review")] == [3]
 
 
-async def test_a_triaged_item_carries_its_triage_fields(
-    client: httpx.AsyncClient, db: Db
-) -> None:
+async def test_a_triaged_item_carries_its_triage_fields(client: httpx.AsyncClient, db: Db) -> None:
     with psycopg.connect(db.dsn) as conn:
         report = Seed(conn).triaged(uid(1), "URGENT", 100, located=True)
 
@@ -290,9 +289,7 @@ async def test_needs_review_shows_the_failure_reason_oldest_first_and_is_not_gro
     assert [i.report_id for i in await get_queue(client, state="needs_review", limit=1)] == [older]
 
 
-async def test_acknowledged_reports_are_in_neither_group(
-    client: httpx.AsyncClient, db: Db
-) -> None:
+async def test_acknowledged_reports_are_in_neither_group(client: httpx.AsyncClient, db: Db) -> None:
     with psycopg.connect(db.dsn) as conn:
         s = Seed(conn)
         s.acknowledge(s.received(uid(1), 60))
@@ -311,8 +308,8 @@ async def test_limit_counts_groups_not_reports(client: httpx.AsyncClient, db: Db
         trio = [s.triaged(uid(n), "URGENT", 100 + n, incident) for n in (1, 2, 3)]
         single = s.triaged(uid(4), "ADVISORY", 10)
 
-    assert ids(await get_queue(client, limit=1)) == trio
-    assert ids(await get_queue(client, limit=2)) == [*trio, single]
+    assert ids(await get_queue(client, limit=1)) == trio[::-1]
+    assert ids(await get_queue(client, limit=2)) == [*trio[::-1], single]
 
 
 @pytest.mark.parametrize(
