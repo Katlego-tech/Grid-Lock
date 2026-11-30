@@ -12,11 +12,19 @@
 # serving bullseye a fresh build could no longer install pgvector at all. The archive keeps
 # every version ever published, so the exact pin below stays installable after the main
 # repository moves on. Same signing key as the main repository.
+#
+# Why ca-certificates first: the archive is served over HTTPS only (plain HTTP answers with a
+# 301 to https), and the base image ships no CA bundle, so apt could not verify the host and
+# the build failed. ca-certificates comes from Debian's own signed repository (the base
+# image's sources, checked against debian-archive-keyring). It is deliberately not pinned:
+# it is the trust store, it must stay current, and Debian replaces old versions in place.
 FROM pgvector/pgvector:0.8.7-pg17-trixie@sha256:7a7e9f22015b67edb4bef5c59daeebcd7e74bfa570df6ce60ae01237c8648a84
 
 ARG POSTGIS_VERSION=3.6.4+dfsg-2.pgdg13+1
 
-RUN echo "deb [ signed-by=/usr/local/share/keyrings/postgres.gpg.asc ] http://apt-archive.postgresql.org/pub/repos/apt trixie-pgdg-archive main" \
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && echo "deb [ signed-by=/usr/local/share/keyrings/postgres.gpg.asc ] https://apt-archive.postgresql.org/pub/repos/apt trixie-pgdg-archive main" \
       > /etc/apt/sources.list.d/pgdg-archive.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
