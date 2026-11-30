@@ -1,0 +1,57 @@
+[project]
+name = "gridlock-ingest"
+version = "0.1.0"
+description = "GridLock ingest-api: accepts a report, stores it, acknowledges it, and gets it to the broker through a transactional outbox."
+requires-python = ">=3.13"
+# Pinned exactly, like every member of the workspace.
+dependencies = [
+    "aio-pika==10.2.3",
+    "fastapi==0.165.0",
+    "gridlock-contracts",
+    "psycopg[binary]==3.3.9",
+    "psycopg-pool==3.3.3",
+    "pydantic==2.14.0",
+    "uvicorn==0.55.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx==0.29.0",
+    "pyright==1.1.414",
+    "pytest==9.1.1",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.16.9",
+    "testcontainers==4.15.0",
+]
+
+[tool.uv.sources]
+gridlock-contracts = { workspace = true }
+
+[build-system]
+requires = ["hatchling==1.32.4"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gridlock_ingest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["gridlock_contracts", "gridlock_ingest", "conftest"]
+
+[tool.pyright]
+pythonVersion = "3.13"
+include = ["src", "tests"]
+typeCheckingMode = "strict"
