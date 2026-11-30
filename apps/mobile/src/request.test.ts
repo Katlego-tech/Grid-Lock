@@ -135,18 +135,39 @@ describe("toRequest, no location the reporter did not give", () => {
       for (const landmark of landmarks) {
         it(`${choice} / ${fixName} / ${JSON.stringify(landmark)}`, () => {
           const r = toRequest(draft({ choice, fix, landmark }));
-          expect([null, landmark.trim()]).toContain(r.landmark);
-          if (r.landmark !== null) expect(r.landmark).not.toBe("");
-          if (r.coords !== null) {
-            expect(choice).toBe("HERE");
-            expect(r.coords).toEqual(GOOD_FIX.coords);
-          }
-          if (choice === "HERE" && fix === GOOD_FIX) {
-            expect(r.coords).toEqual(COORDS);
-            expect(r.landmark).toBeNull();
-          }
+          const attached = choice === "HERE" && fix === GOOD_FIX;
+          const typed = landmark.trim() === "" ? null : landmark.trim();
+          expect(r).toEqual({
+            description: "Streetlight out",
+            coords: attached ? COORDS : null,
+            landmark: choice === "NONE" || attached ? null : typed,
+          });
         });
       }
     }
   }
+});
+
+describe("toRequest, fixes that are not a measurement", () => {
+  it.each([
+    ["negative accuracy", { coords: COORDS, accuracy: -1 }],
+    ["NaN latitude", { coords: { lat: NaN, lon: 28 }, accuracy: 10 }],
+    ["latitude off the globe", { coords: { lat: 91, lon: 28 }, accuracy: 10 }],
+    ["longitude off the globe", { coords: { lat: -26, lon: -181 }, accuracy: 10 }],
+    ["infinite longitude", { coords: { lat: -26, lon: Infinity }, accuracy: 10 }],
+  ])("HERE with %s: no coords, the typed landmark", (_name, fix) => {
+    expect(toRequest(draft({ choice: "HERE", fix, landmark: " Spar " }))).toEqual({
+      description: "Streetlight out",
+      coords: null,
+      landmark: "Spar",
+    });
+  });
+  it("does not modify the draft it is given", () => {
+    const d = draft({ choice: "HERE", fix: GOOD_FIX, landmark: " Spar " });
+    const before = JSON.stringify(d);
+    Object.freeze(d);
+    Object.freeze(d.fix);
+    toRequest(d);
+    expect(JSON.stringify(d)).toBe(before);
+  });
 });

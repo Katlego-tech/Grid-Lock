@@ -3,7 +3,6 @@
   "private": true,
   "version": "0.1.0",
   "description": "GridLock resident reporter app: send a report of what is happening, with a location only if the reporter gives one.",
-  "type": "module",
   "main": "index.ts",
   "engines": {
     "node": "^24.15.0"

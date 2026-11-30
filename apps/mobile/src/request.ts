@@ -19,6 +19,22 @@ export interface Draft {
 /** A fix less precise than this is treated as no fix (reporter-app design §8). */
 export const MAX_FIX_ACCURACY_M = 100;
 
+/**
+ * A fix counts only if it is a real measurement: accuracy in [0, 100] m and a point on the
+ * globe. A negative accuracy is how a platform reports an invalid position.
+ */
+function isUsable({ coords: { lat, lon }, accuracy }: Fix): boolean {
+  return (
+    Number.isFinite(accuracy) &&
+    accuracy >= 0 &&
+    accuracy <= MAX_FIX_ACCURACY_M &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lon) <= 180
+  );
+}
+
 /** Send is enabled unless the description holds nothing but whitespace. */
 export function canSend(draft: Draft): boolean {
   return draft.description.trim() !== "";
@@ -34,12 +50,7 @@ export function toRequest(draft: Draft): ReportCreateRequest {
   const { choice, fix } = draft;
   if (choice === "NONE") return { description: draft.description, coords: null, landmark: null };
 
-  if (
-    choice === "HERE" &&
-    fix !== null &&
-    Number.isFinite(fix.accuracy) &&
-    fix.accuracy <= MAX_FIX_ACCURACY_M
-  ) {
+  if (choice === "HERE" && fix !== null && isUsable(fix)) {
     const { lat, lon } = fix.coords;
     return { description: draft.description, coords: { lat, lon }, landmark: null };
   }
