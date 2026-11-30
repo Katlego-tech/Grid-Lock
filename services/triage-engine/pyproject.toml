@@ -3,12 +3,17 @@ name = "gridlock-triage"
 version = "0.1.0"
 description = "GridLock triage engine: one tier and a grounded reason per report, never an invented one."
 requires-python = ">=3.13"
-# Pinned exactly. psycopg and httpx (triage.md section 7) join with the repository (T030)
-# and the rag-index client (T032), the tickets that first import them.
+# Pinned exactly. httpx (triage.md section 7) joins with the rag-index client (T032), the
+# ticket that first imports it. langchain 1.4.4 is the newest release that accepts
+# langchain-core 1.6.9; it is here for init_chat_model only, and no provider package is
+# (T035 chooses the model).
 dependencies = [
     "aio-pika==10.2.3",
     "gridlock-contracts",
+    "langchain==1.4.4",
     "langchain-core==1.6.9",
+    "psycopg[binary]==3.3.9",
+    "psycopg-pool==3.3.3",
     "pydantic==2.14.0",
 ]
 
