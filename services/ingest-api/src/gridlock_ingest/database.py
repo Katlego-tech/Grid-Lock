@@ -1,0 +1,15 @@
+"""The connection pool."""
+
+from __future__ import annotations
+
+from psycopg_pool import AsyncConnectionPool
+
+from gridlock_ingest.config import Settings
+
+
+async def open_pool(settings: Settings) -> AsyncConnectionPool:
+    pool = AsyncConnectionPool(
+        settings.database_url, min_size=1, max_size=settings.pool_max_size, open=False
+    )
+    await pool.open(wait=True, timeout=30)
+    return pool
