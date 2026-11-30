@@ -17,7 +17,7 @@ from gridlock_ingest import outbox
 from gridlock_ingest.config import Settings
 from gridlock_ingest.database import open_pool
 from gridlock_ingest.publisher import Publisher
-from gridlock_ingest.routes import reports
+from gridlock_ingest.routes import incidents, reports
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +50,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     app = FastAPI(title="GridLock ingest-api", lifespan=lifespan)
     app.include_router(reports.router)
+    app.include_router(incidents.router)
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> dict[str, str]:

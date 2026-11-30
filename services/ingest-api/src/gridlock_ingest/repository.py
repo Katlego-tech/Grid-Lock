@@ -108,3 +108,45 @@ async def claim_pending(
         (min_age, batch_size),
     )
     return [PendingEvent(*row) for row in await cursor.fetchall()]
+
+
+async def acknowledge_report(
+    pool: AsyncConnectionPool, report_id: uuid.UUID, *, statement_timeout_ms: int
+) -> bool | None:
+    """Take one report: True if this call did, False if it was not open, None if no such report.
+
+    The guarded UPDATE is the whole decision (ingest.md 5.1); the existence check runs only
+    when it returned no row, to tell 404 from 409."""
+    async with pool.connection() as conn, conn.transaction():
+        await _statement_timeout(conn, statement_timeout_ms)
+        cursor = await conn.execute(
+            "UPDATE reports SET state = 'ACKNOWLEDGED'"
+            " WHERE id = %s AND state IN ('RECEIVED', 'TRIAGED', 'NEEDS_REVIEW')"
+            " RETURNING state",
+            (report_id,),
+        )
+        if await cursor.fetchone() is not None:
+            return True
+        cursor = await conn.execute("SELECT 1 FROM reports WHERE id = %s", (report_id,))
+        return False if await cursor.fetchone() is not None else None
+
+
+async def acknowledge_incident(
+    pool: AsyncConnectionPool, incident_id: uuid.UUID, *, statement_timeout_ms: int
+) -> list[uuid.UUID] | None:
+    """Take every open report of an incident in one statement.
+
+    Returns the ids taken (empty: none were open) or None if there is no such incident."""
+    async with pool.connection() as conn, conn.transaction():
+        await _statement_timeout(conn, statement_timeout_ms)
+        cursor = await conn.execute(
+            "UPDATE reports SET state = 'ACKNOWLEDGED'"
+            " WHERE incident_id = %s AND state IN ('RECEIVED', 'TRIAGED', 'NEEDS_REVIEW')"
+            " RETURNING id",
+            (incident_id,),
+        )
+        ids = [row[0] for row in await cursor.fetchall()]
+        if ids:
+            return ids
+        cursor = await conn.execute("SELECT 1 FROM incidents WHERE id = %s", (incident_id,))
+        return [] if await cursor.fetchone() is not None else None

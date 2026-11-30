@@ -159,6 +159,8 @@ async def test_triage_result_after_acknowledge_keeps_the_state(
         " model_id, prompt_version) VALUES (%s, 'URGENT', 'flooding', 'UNKNOWN', 'm', 'v1')",
         report_id,
     )
-    db.execute("UPDATE reports SET state = 'TRIAGED' WHERE id = %s AND state = 'RECEIVED'", report_id)
+    db.execute(
+        "UPDATE reports SET state = 'TRIAGED' WHERE id = %s AND state = 'RECEIVED'", report_id
+    )
     assert state_of(db, report_id) == ACK
     assert db.one("SELECT count(*) FROM triage_results WHERE report_id = %s", report_id) == (1,)
