@@ -17,7 +17,18 @@ from pydantic import BaseModel
 from pydantic.json_schema import models_json_schema
 
 from gridlock_contracts import messages
-from gridlock_contracts.models import Coordinates, EvidenceChunk, QueueItem, RetrievalResult
+from gridlock_contracts.models import (
+    Coordinates,
+    EvidenceChunk,
+    IncidentAcknowledgeResponse,
+    QueueItem,
+    QueueResponse,
+    ReportAcknowledgeResponse,
+    ReportCreateRequest,
+    ReportCreateResponse,
+    ReportDetail,
+    RetrievalResult,
+)
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schema" / "contracts.json"
 
@@ -28,8 +39,20 @@ MODELS: list[type[BaseModel]] = [
     EvidenceChunk,
     RetrievalResult,
     QueueItem,
+    ReportCreateRequest,
+    ReportCreateResponse,
+    QueueResponse,
+    ReportDetail,
+    ReportAcknowledgeResponse,
+    IncidentAcknowledgeResponse,
     *messages.PAYLOADS.values(),
 ]
+
+# Bodies a client sends. They are exported in "validation" mode, so a field with a default
+# stays optional (`coords?`); serialization mode would mark it required, forcing every
+# client to send it. Every other model is what a client reads, so it is exported in
+# "serialization" mode, the shape on the wire.
+REQUEST_MODELS: frozenset[type[BaseModel]] = frozenset({ReportCreateRequest})
 
 
 def _drop_field_titles(node: Any, *, keep: bool = False) -> Any:
@@ -58,9 +81,8 @@ def _drop_field_titles(node: Any, *, keep: bool = False) -> Any:
 
 def build_schema() -> dict[str, Any]:
     """One schema whose $defs hold every model and enum, as clients receive them."""
-    # Serialization mode: the shape on the wire, which is what a client reads.
     _, schema = models_json_schema(
-        [(model, "serialization") for model in MODELS],
+        [(model, "validation" if model in REQUEST_MODELS else "serialization") for model in MODELS],
         ref_template="#/$defs/{model}",
     )
     defs = schema["$defs"]
