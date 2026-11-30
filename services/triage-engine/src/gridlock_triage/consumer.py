@@ -343,7 +343,9 @@ async def run(
     publisher = Publisher(amqp_url)
     try:
         await publisher.start()
-        async with Consumer(amqp_url, TriageHandler(chain, repository, publisher, rag=RagClient(rag_url))):
+        async with Consumer(
+            amqp_url, TriageHandler(chain, repository, publisher, rag=RagClient(rag_url))
+        ):
             await stop.wait()
     finally:
         await publisher.stop()
