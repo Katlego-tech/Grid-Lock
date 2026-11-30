@@ -7,12 +7,12 @@ dependencies = []
 
 [dependency-groups]
 dev = [
-    "pika>=1.3",
-    "psycopg[binary]>=3.2",
-    "pyright>=1.1.400",
-    "pytest>=8.3",
-    "ruff>=0.12",
-    "testcontainers>=4.10",
+    "pika==1.4.4",
+    "psycopg[binary]==3.3.6",
+    "pyright==1.1.414",
+    "pytest==9.1.1",
+    "ruff==0.16.9",
+    "testcontainers==4.15.0",
 ]
 
 [tool.uv]
