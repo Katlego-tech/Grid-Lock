@@ -153,6 +153,15 @@ class Consumer:
             payload = decode(message.routing_key or "", message.body)
             if not isinstance(payload, ReportReceived):
                 raise TypeError(f"unexpected payload {type(payload).__name__}")
+        except (ValueError, KeyError, TypeError):
+            # A poison message: retrying cannot fix it. Straight to gridlock.dlq (triage.md
+            # section 4), on the first delivery rather than the third.
+            logger.exception(
+                "malformed payload on %s, rejecting without requeue", message.routing_key
+            )
+            await message.reject(requeue=False)
+            return
+        try:
             await self.handler(payload)
         except Exception:
             logger.exception("delivery failed, requeueing (redelivered=%s)", message.redelivered)
@@ -261,6 +270,11 @@ class TriageHandler:
         self.model_timeout = model_timeout
 
     async def __call__(self, message: ReportReceived) -> None:
+        stored = await self.repository.find(message.report_id)  # first: before locate and model
+        if stored is not None:
+            logger.info("report %s already has a result; re-publishing it", message.report_id)
+            await self._publish(stored)
+            return
         location = await locate(message)
         data = TriageChainInput(
             description=message.description,
@@ -290,26 +304,30 @@ class TriageHandler:
                 "report %s was no longer RECEIVED; stored its result, state unchanged",
                 message.report_id,
             )
-        if isinstance(outcome, _Failed):
+        await self._publish(record)
+
+    async def _publish(self, record: TriageRecord) -> None:
+        """The outcome of a stored or just-stored result, built the same way every time."""
+        if record.tier is None:
             # No queue is bound for report.needs_review in the MVP (domain-model.md section 6),
             # so it is not mandatory: a return would nack and dead-letter every failure.
             await self.publisher.publish(
                 ReportNeedsReview(
-                    report_id=message.report_id,
-                    failure_reason=outcome.failure_reason,
-                    triaged_at=triaged_at,
+                    report_id=record.report_id,
+                    failure_reason=record.failure_reason or "",
+                    triaged_at=record.triaged_at,
                 ),
                 mandatory=False,
             )
         else:
             await self.publisher.publish(
                 ReportTriaged(
-                    report_id=message.report_id,
-                    tier=outcome.tier,
-                    grid_cell=None,
-                    resolved_coords=None,
-                    location_confidence=location.confidence,
-                    triaged_at=triaged_at,
+                    report_id=record.report_id,
+                    tier=record.tier,
+                    grid_cell=record.grid_cell,
+                    resolved_coords=record.resolved_coords,
+                    location_confidence=record.location_confidence,
+                    triaged_at=record.triaged_at,
                 ),
                 mandatory=True,
             )
