@@ -178,6 +178,31 @@ class ReportDetail(QueueItem):
                 "model_id, prompt_version and evidence are all set (a triage result exists) "
                 "or all null (none does)"
             )
+        if self.model_id is None:
+            triage = {
+                "tier": self.tier,
+                "reason": self.reason,
+                "grid_cell": self.grid_cell,
+                "resolved_coords": self.resolved_coords,
+                "failure_reason": self.failure_reason,
+            }
+            present = [name for name, value in triage.items() if value is not None]
+            if present or self.location_confidence is not LocationConfidence.UNKNOWN:
+                raise ValueError(
+                    "with no triage result, every triage field is null and location_confidence "
+                    f"is UNKNOWN; got {', '.join(present) or self.location_confidence.value}"
+                )
+        else:
+            # 0001_init.sql triage_success_xor_failure: tier + reason, or failure_reason.
+            success = self.tier is not None and self.reason is not None
+            failure = self.tier is None and self.reason is None
+            if not (success and self.failure_reason is None) and not (
+                failure and self.failure_reason is not None
+            ):
+                raise ValueError(
+                    "a triage result is a success (tier and reason) or a failure "
+                    "(failure_reason), never both or neither"
+                )
         refuse_unresolved_location(self.location_confidence, resolved_coords=self.resolved_coords)
         return self
 

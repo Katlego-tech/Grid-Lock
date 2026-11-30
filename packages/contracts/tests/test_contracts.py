@@ -556,6 +556,42 @@ def test_a_report_detail_is_either_triaged_or_not_never_half(overrides: dict[str
         ReportDetail.model_validate(_untriaged_detail(**overrides))
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"tier": "URGENT", "reason": "a reason"},
+        {"location_confidence": "RESOLVED", "grid_cell": CELL},
+        {"failure_reason": "not yet triaged"},
+        {"resolved_coords": {"lat": LAT, "lon": LON}, "location_confidence": "EXACT"},
+    ],
+)
+def test_an_untriaged_report_detail_carries_no_triage_field(overrides: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError, match="no triage result"):
+        ReportDetail.model_validate(_untriaged_detail(**overrides))
+
+
+def _triaged(**overrides: Any) -> dict[str, Any]:
+    return {**VALID[ReportDetail], **overrides}
+
+
+def test_a_triaged_report_detail_may_have_retrieved_nothing() -> None:
+    assert ReportDetail.model_validate(_triaged(evidence=[])).evidence == []
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"failure_reason": "model timed out"},  # success and failure at once
+        {"tier": None, "reason": None},  # neither
+        {"tier": None},  # half a success
+    ],
+)
+def test_a_triage_result_is_a_success_or_a_failure_never_both(overrides: dict[str, Any]) -> None:
+    # 0001_init.sql triage_success_xor_failure
+    with pytest.raises(ValidationError, match="success"):
+        ReportDetail.model_validate(_triaged(**overrides))
+
+
 @pytest.mark.parametrize("confidence", ["AMBIGUOUS", "UNKNOWN"])
 def test_an_unresolved_report_detail_carries_no_resolved_coordinates(confidence: str) -> None:
     detail = {

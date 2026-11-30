@@ -63,6 +63,14 @@ def test_every_model_and_enum_is_emitted_once_by_name() -> None:
 REQUEST_BODIES = {"ReportCreateRequest"}
 
 
+def test_every_request_body_is_exported_as_one() -> None:
+    # A request model left out of REQUEST_MODELS would export with every field required.
+    export = _export_schema()
+    names = {model.__name__ for model in export.REQUEST_MODELS}
+    assert names == REQUEST_BODIES
+    assert {m.__name__ for m in export.MODELS if m.__name__.endswith("Request")} == names
+
+
 def test_every_object_refuses_unknown_fields_and_requires_all_of_its_own() -> None:
     for name, definition in _schema()["$defs"].items():
         if definition.get("type") != "object":

@@ -251,6 +251,7 @@ from gridlock_contracts.models import (
     IncidentAcknowledgeResponse,
     ReportCreateRequest,
     ReportCreateResponse,
+    ReportDetail,
 )
 
 class ReportCreateRequest(ContractModel):
@@ -283,8 +284,10 @@ and `prompt_version` — every one a column that already exists in domain-model 
 `triage_results` row exists (a `RECEIVED` report, or one acknowledged before triage), `tier`,
 `reason`, `grid_cell`, `resolved_coords`, `model_id`, `prompt_version`, `failure_reason` and
 `evidence` are `null`, and `location_confidence` is `UNKNOWN`, derived as in the queue query, not
-stored. Once a result exists, `evidence` is the stored array: `[]` when nothing was retrieved,
-failed triages included. `GET /api/reports/{id}` is responder-facing full detail; the console is
+stored. `failure_reason` stays `null` here: the queue's `'not yet triaged'` is a presentation rule
+of the needs-review query and is not repeated in the detail. Once a result exists, it is a success
+(`tier` and `reason`) or a failure (`failure_reason`), never both (`triage_success_xor_failure`),
+and `evidence` is the stored array: `[]` when nothing was retrieved, failed triages included. `GET /api/reports/{id}` is responder-facing full detail; the console is
 its only consumer for now. A reporter-facing lookup is undesigned (reporter-app.md §10) and, if
 designed, gets its own shape.
 
