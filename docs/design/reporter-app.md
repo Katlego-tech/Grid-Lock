@@ -37,8 +37,12 @@ classDiagram
     class Draft {
         +string description
         +LocationChoice choice
-        +Coordinates|null fix
+        +Fix|null fix
         +string landmark
+    }
+    class Fix {
+        +Coordinates coords
+        +float accuracy
     }
     class LocationChoice {
         <<enumeration>>
@@ -81,6 +85,7 @@ It is where Non-negotiable I is enforced at the client:
   sent with both `null`, and the server marks it `UNKNOWN`.
 - **`description` is sent verbatim** — no trim, no spell-correction. "Blank" (Send disabled) means
   it contains nothing but whitespace.
+- **`Fix.accuracy` is in metres** (as `expo-location` reports it) and is checked by `toRequest`.
 - **`category_hint` is never sent.** No screen collects it (§8).
 - `landmark` is trimmed of surrounding whitespace only, and `null` when that leaves nothing; it is
   a place name, not evidence.
