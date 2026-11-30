@@ -264,3 +264,78 @@ def test_a_landmark_alias_cannot_be_null(db: psycopg.Connection) -> None:
 def test_a_landmark_is_located_by_a_real_cell(db: psycopg.Connection) -> None:
     with f.refused(db, errors.CheckViolation):
         f.landmark(db, grid_cell="Orlando West")
+
+
+# --- the outbox (ingest.md section 3, 5.2) --------------------------------------------------
+
+
+def _outbox(db: psycopg.Connection, status: str = "PENDING") -> uuid.UUID:
+    oid = uuid.uuid4()
+    published = "now()" if status == "PUBLISHED" else "NULL"
+    db.execute(
+        "INSERT INTO outbox_events (id, event_type, payload, status, published_at)"
+        f" VALUES (%s, 'report.received', '{{}}', %s, {published})",
+        (oid, status),
+    )
+    return oid
+
+
+def test_an_outbox_row_starts_pending_with_no_attempts(db: psycopg.Connection) -> None:
+    oid = _outbox(db)
+    row = db.execute(
+        "SELECT status, attempt_count, published_at, last_error FROM outbox_events WHERE id = %s",
+        (oid,),
+    ).fetchone()
+    assert row == ("PENDING", 0, None, None)
+
+
+def test_there_is_no_failed_outbox_status(db: psycopg.Connection) -> None:
+    with f.refused(db, errors.InvalidTextRepresentation):
+        _outbox(db, "FAILED")
+
+
+def test_published_means_a_published_at_and_not_otherwise(db: psycopg.Connection) -> None:
+    oid = _outbox(db)
+    with f.refused(db, errors.CheckViolation):
+        db.execute("UPDATE outbox_events SET status = 'PUBLISHED' WHERE id = %s", (oid,))
+
+
+def test_a_published_row_cannot_go_back_to_pending(db: psycopg.Connection) -> None:
+    oid = _outbox(db, "PUBLISHED")
+    with f.refused(db, errors.CheckViolation):
+        db.execute(
+            "UPDATE outbox_events SET status = 'PENDING', published_at = NULL WHERE id = %s",
+            (oid,),
+        )
+
+
+def test_an_attempt_count_cannot_go_negative(db: psycopg.Connection) -> None:
+    oid = _outbox(db)
+    with f.refused(db, errors.CheckViolation):
+        db.execute("UPDATE outbox_events SET attempt_count = -1 WHERE id = %s", (oid,))
+
+
+def test_a_blank_event_type_is_refused(db: psycopg.Connection) -> None:
+    with f.refused(db, errors.CheckViolation):
+        db.execute(
+            "INSERT INTO outbox_events (id, event_type, payload) VALUES (%s, '  ', '{}')",
+            (uuid.uuid4(),),
+        )
+
+
+def test_outbox_rows_are_never_deleted(db: psycopg.Connection) -> None:
+    oid = _outbox(db)
+    with f.refused(db, errors.CheckViolation):
+        db.execute("DELETE FROM outbox_events WHERE id = %s", (oid,))
+    with f.refused(db, errors.CheckViolation):
+        db.execute("TRUNCATE outbox_events")
+
+
+def test_a_published_row_cannot_be_changed_at_all(db: psycopg.Connection) -> None:
+    oid = _outbox(db, "PUBLISHED")
+    with f.refused(db, errors.CheckViolation):
+        db.execute(
+            "UPDATE outbox_events SET attempt_count = attempt_count + 1 WHERE id = %s", (oid,)
+        )
+    with f.refused(db, errors.CheckViolation):
+        db.execute("UPDATE outbox_events SET last_error = 'late' WHERE id = %s", (oid,))

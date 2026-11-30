@@ -16,6 +16,24 @@
       "$ref": "#/$defs/QueueItem"
     },
     {
+      "$ref": "#/$defs/ReportCreateRequest"
+    },
+    {
+      "$ref": "#/$defs/ReportCreateResponse"
+    },
+    {
+      "$ref": "#/$defs/QueueResponse"
+    },
+    {
+      "$ref": "#/$defs/ReportDetail"
+    },
+    {
+      "$ref": "#/$defs/ReportAcknowledgeResponse"
+    },
+    {
+      "$ref": "#/$defs/IncidentAcknowledgeResponse"
+    },
+    {
       "$ref": "#/$defs/ReportReceived"
     },
     {
@@ -72,6 +90,29 @@
         "similarity"
       ],
       "title": "EvidenceChunk",
+      "type": "object"
+    },
+    "IncidentAcknowledgeResponse": {
+      "additionalProperties": false,
+      "description": "The 200 body of POST /api/incidents/{id}/acknowledge (domain-model section 6).",
+      "properties": {
+        "state": {
+          "const": "ACKNOWLEDGED",
+          "type": "string"
+        },
+        "report_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "state",
+        "report_ids"
+      ],
+      "title": "IncidentAcknowledgeResponse",
       "type": "object"
     },
     "IncidentUpdated": {
@@ -203,6 +244,282 @@
         "failure_reason"
       ],
       "title": "QueueItem",
+      "type": "object"
+    },
+    "QueueResponse": {
+      "additionalProperties": false,
+      "description": "The 200 body of GET /api/queue (ingest.md section 6.2).",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/QueueItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "QueueResponse",
+      "type": "object"
+    },
+    "ReportAcknowledgeResponse": {
+      "additionalProperties": false,
+      "description": "The 200 body of POST /api/reports/{id}/acknowledge (domain-model section 6).",
+      "properties": {
+        "state": {
+          "const": "ACKNOWLEDGED",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "title": "ReportAcknowledgeResponse",
+      "type": "object"
+    },
+    "ReportCreateRequest": {
+      "additionalProperties": false,
+      "description": "The POST /api/reports body (ingest.md section 6.2); optional fields stay optional.",
+      "properties": {
+        "description": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "coords": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Coordinates"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "landmark": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "category_hint": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "description"
+      ],
+      "title": "ReportCreateRequest",
+      "type": "object"
+    },
+    "ReportCreateResponse": {
+      "additionalProperties": false,
+      "description": "The 202 body of POST /api/reports, and its Idempotency-Key replay (ingest.md section 6.2).",
+      "properties": {
+        "report_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "received_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "report_id",
+        "received_at"
+      ],
+      "title": "ReportCreateResponse",
+      "type": "object"
+    },
+    "ReportDetail": {
+      "additionalProperties": false,
+      "description": "The 200 body of GET /api/reports/{id} (ingest.md section 6.2): responder-facing.\n\nEvery QueueItem field plus seven. \"Untriaged\" means no triage result exists (also for a\nreport acknowledged before triage): then tier, reason, grid_cell, resolved_coords,\nmodel_id, prompt_version, failure_reason and evidence are null, and location_confidence\nis UNKNOWN, derived as in the queue rather than stored. Once a result exists, evidence is\nthe stored array -- [] if nothing was retrieved, failed triages included.",
+      "properties": {
+        "report_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "incident_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tier": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "corroboration_count": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "grid_cell": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "location_confidence": {
+          "$ref": "#/$defs/LocationConfidence"
+        },
+        "state": {
+          "$ref": "#/$defs/ReportState"
+        },
+        "received_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "failure_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reported_coords": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Coordinates"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reported_landmark": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "category_hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/EvidenceChunk"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resolved_coords": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Coordinates"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prompt_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "report_id",
+        "incident_id",
+        "tier",
+        "reason",
+        "corroboration_count",
+        "grid_cell",
+        "location_confidence",
+        "state",
+        "received_at",
+        "description",
+        "failure_reason",
+        "reported_coords",
+        "reported_landmark",
+        "category_hint",
+        "evidence",
+        "resolved_coords",
+        "model_id",
+        "prompt_version"
+      ],
+      "title": "ReportDetail",
       "type": "object"
     },
     "ReportNeedsReview": {
