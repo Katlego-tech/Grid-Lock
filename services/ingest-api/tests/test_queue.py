@@ -335,5 +335,24 @@ async def test_defaults_are_active_and_50_groups(client: httpx.AsyncClient, db: 
 
     items = await get_queue(client)
 
-    assert len(items) == 50
+    assert ids(items) == [uid(n) for n in range(1, 51)]  # the 50 oldest, in order
     assert all(i.state == "TRIAGED" for i in items)
+
+
+async def test_an_acknowledged_member_no_longer_lifts_its_incident_but_still_counts(
+    client: httpx.AsyncClient, db: Db
+) -> None:
+    incident = uid(900)
+    with psycopg.connect(db.dsn) as conn:
+        s = Seed(conn)
+        s.incident(incident, "CRITICAL_DISPATCH")
+        taken = s.triaged(uid(1), "CRITICAL_DISPATCH", 300, incident)
+        s.acknowledge(taken)
+        advisory = s.triaged(uid(2), "ADVISORY", 200, incident)
+        urgent = s.triaged(uid(3), "URGENT", 100)
+
+    items = await get_queue(client)
+
+    # The incident ranks by its open reports only: ADVISORY, below the singleton URGENT.
+    assert ids(items) == [urgent, advisory]
+    assert items[1].corroboration_count == 2  # the acknowledged member still counts

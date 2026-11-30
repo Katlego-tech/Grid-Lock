@@ -160,17 +160,26 @@ SELECT r.id AS report_id, r.incident_id, NULL AS tier, NULL AS reason,
 """
 
 
-async def _queue(pool: AsyncConnectionPool, query: LiteralString, limit: int) -> list[QueueItem]:
-    async with pool.connection() as conn, conn.cursor(row_factory=dict_row) as cursor:
+async def _queue(
+    pool: AsyncConnectionPool, query: LiteralString, limit: int, pool_timeout: float
+) -> list[QueueItem]:
+    async with (
+        pool.connection(timeout=pool_timeout) as conn,
+        conn.cursor(row_factory=dict_row) as cursor,
+    ):
         await cursor.execute(query, {"limit": limit})
         return [QueueItem.model_validate(row) for row in await cursor.fetchall()]
 
 
-async def active_queue(pool: AsyncConnectionPool, limit: int) -> list[QueueItem]:
+async def active_queue(
+    pool: AsyncConnectionPool, limit: int, pool_timeout: float
+) -> list[QueueItem]:
     """Triaged reports, grouped by incident and ranked; `limit` counts groups."""
-    return await _queue(pool, _ACTIVE_QUEUE_SQL, limit)
+    return await _queue(pool, _ACTIVE_QUEUE_SQL, limit, pool_timeout)
 
 
-async def needs_review_queue(pool: AsyncConnectionPool, limit: int) -> list[QueueItem]:
+async def needs_review_queue(
+    pool: AsyncConnectionPool, limit: int, pool_timeout: float
+) -> list[QueueItem]:
     """Failed triage, plus anything untriaged past the 5s budget; oldest first, not grouped."""
-    return await _queue(pool, _NEEDS_REVIEW_QUEUE_SQL, limit)
+    return await _queue(pool, _NEEDS_REVIEW_QUEUE_SQL, limit, pool_timeout)

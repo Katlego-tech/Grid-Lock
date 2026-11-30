@@ -23,9 +23,10 @@ async def get_queue(
     state: QueueState = "active",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> QueueResponse:
-    pool = request.app.state.services.pool
+    services = request.app.state.services
+    pool, pool_timeout = services.pool, services.settings.pool_timeout
     if state == "active":
-        items = await repository.active_queue(pool, limit)
+        items = await repository.active_queue(pool, limit, pool_timeout)
     else:
-        items = await repository.needs_review_queue(pool, limit)
+        items = await repository.needs_review_queue(pool, limit, pool_timeout)
     return QueueResponse(items=items)
