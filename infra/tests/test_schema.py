@@ -6,6 +6,8 @@ and the database has no table or column the diagram doesn't account for.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import psycopg
 import pytest
 
@@ -20,6 +22,12 @@ TABLES = {
     "Landmark": "landmarks",
 }
 VALUE_TYPES = {"Coordinates", "EvidenceChunk"}
+
+# Tables private to one service, checked against that service's own design doc: the diagram
+# class -> (table, doc). Their enum types and the doc's enumeration classes are in
+# SERVICE_ENUMS. domain-model.md's list above must not grow to hold them.
+SERVICE_TABLES = {"OutboxEvent": ("outbox_events", domain_model.INGEST)}
+SERVICE_ENUMS = {"outbox_status": ("OutboxStatus", domain_model.INGEST)}
 
 # Bookkeeping that is not domain data: migrate.sh's record of applied migrations.
 INFRA_TABLES = {"schema_migrations"}
@@ -37,6 +45,8 @@ COLUMN_TYPES = {
     "ReportState": "report_state",
     "LocationConfidence": "location_confidence",
     "IncidentState": "incident_state",
+    "dict": "jsonb",
+    "OutboxStatus": "outbox_status",
     "List~str~": "_text",
     # A list of value objects, kept with the result it justified (see 0001_init.sql).
     "List~EvidenceChunk~": "jsonb",
@@ -80,7 +90,49 @@ def _expected() -> dict[str, dict[str, tuple[str, bool]]]:
 
 
 def test_database_has_exactly_the_diagrams_tables(db: psycopg.Connection) -> None:
-    assert set(_columns(db)) == set(TABLES.values()) | INFRA_TABLES
+    service_tables = {table for table, _ in SERVICE_TABLES.values()}
+    assert set(_columns(db)) == set(TABLES.values()) | service_tables | INFRA_TABLES
+
+
+def test_every_class_ingest_md_adds_is_mapped() -> None:
+    """Report and Coordinates are domain-model.md's; anything else it draws needs a table."""
+    added = set(domain_model.classes(domain_model.INGEST)) - set(domain_model.classes())
+    assert added == set(SERVICE_TABLES), "ingest.md drew a class that no test maps to a table"
+
+
+@pytest.mark.parametrize("cls", sorted(SERVICE_TABLES))
+def test_service_table_columns_match_its_design_doc_both_ways(
+    db: psycopg.Connection, cls: str
+) -> None:
+    table, doc = SERVICE_TABLES[cls]
+    expected: dict[str, tuple[str, bool]] = {}
+    for field in domain_model.classes(doc)[cls]:
+        assert field.type in COLUMN_TYPES, f"{cls}.{field.name}: no column type for {field.type}"
+        expected[field.name] = (COLUMN_TYPES[field.type], field.optional)
+    actual = _columns(db)[table]
+
+    missing = sorted(set(expected) - set(actual))
+    extra = sorted(set(actual) - set(expected))
+    assert not missing, f"{table}: in {doc.name} but not the database: {missing}"
+    assert not extra, f"{table}: in the database but not {doc.name}: {extra}"
+    wrong = {c: (actual[c], expected[c]) for c in expected if actual[c] != expected[c]}
+    assert not wrong, f"{table}: (actual, expected) (type, nullable) differ: {wrong}"
+
+
+@pytest.mark.parametrize(("pg_type", "target"), sorted(SERVICE_ENUMS.items()))
+def test_service_enum_labels_match_its_design_doc(
+    db: psycopg.Connection, pg_type: str, target: tuple[str, Path]
+) -> None:
+    doc_enum, doc = target
+    labels = [
+        r[0]
+        for r in db.execute(
+            "SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid"
+            " WHERE t.typname = %s ORDER BY e.enumsortorder",
+            (pg_type,),
+        )
+    ]
+    assert labels == domain_model.enumeration(doc_enum, doc)
 
 
 @pytest.mark.parametrize("table", sorted(TABLES.values()))
