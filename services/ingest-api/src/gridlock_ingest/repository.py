@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, LiteralString
 
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
@@ -111,7 +111,7 @@ async def claim_pending(
     return [PendingEvent(*row) for row in await cursor.fetchall()]
 
 
-_REPORT_DETAIL_SQL = """
+_REPORT_DETAIL_SQL: LiteralString = """
 SELECT r.id AS report_id,
        r.incident_id,
        tr.tier::text AS tier,
@@ -145,14 +145,18 @@ SELECT r.id AS report_id,
 
 
 async def get_report_detail(
-    pool: AsyncConnectionPool, report_id: uuid.UUID, *, statement_timeout_ms: int
+    pool: AsyncConnectionPool,
+    report_id: uuid.UUID,
+    *,
+    statement_timeout_ms: int,
+    pool_timeout: float,
 ) -> dict[str, Any] | None:
     """One report with its triage result if it has one, as the ReportDetail fields; None if unknown.
 
     "Untriaged" is the absence of a triage_results row, not state = RECEIVED."""
-    async with pool.connection() as conn, conn.transaction():
+    async with pool.connection(timeout=pool_timeout) as conn, conn.transaction():
         await _statement_timeout(conn, statement_timeout_ms)
-        cursor = await conn.execute(_REPORT_DETAIL_SQL, (report_id,))  # type: ignore[arg-type]
+        cursor = await conn.execute(_REPORT_DETAIL_SQL, (report_id,))
         row = await cursor.fetchone()
         if row is None:
             return None

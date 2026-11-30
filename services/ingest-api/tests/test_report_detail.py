@@ -174,6 +174,46 @@ async def test_a_failed_triage_shows_why(client: httpx.AsyncClient, db: Db) -> N
     assert detail.location_confidence.value == "UNKNOWN"
 
 
+async def test_a_failed_triage_keeps_the_evidence_it_retrieved(
+    client: httpx.AsyncClient, db: Db
+) -> None:
+    report_id = await _submit(client)
+    evidence = _chunks()
+    _insert_result(
+        db,
+        report_id,
+        confidence="AMBIGUOUS",
+        tier=None,
+        reason=None,
+        failure_reason="model timed out",
+        evidence=evidence,
+    )
+    _set_state(db, report_id, "NEEDS_REVIEW")
+
+    detail = await _get(client, report_id)
+
+    assert detail.failure_reason == "model timed out"
+    assert detail.tier is None and detail.reason is None
+    assert detail.evidence is not None
+    assert [str(e.landmark_id) for e in detail.evidence] == [c["landmark_id"] for c in evidence]
+
+
+async def test_acknowledged_after_triage_keeps_the_result(
+    client: httpx.AsyncClient, db: Db
+) -> None:
+    report_id = await _submit(client, coords={"lat": LAT, "lon": LON})
+    _insert_result(db, report_id, confidence="EXACT", evidence=_chunks(), resolved=True)
+    _set_state(db, report_id, "TRIAGED")
+    _set_state(db, report_id, "ACKNOWLEDGED")
+
+    detail = await _get(client, report_id)
+
+    assert detail.state.value == "ACKNOWLEDGED"
+    assert detail.tier is not None and detail.tier.value == "URGENT"
+    assert detail.model_id == "model-x"
+    assert detail.evidence is not None and len(detail.evidence) == 2
+
+
 async def test_an_ambiguous_location_has_no_cell_or_point(
     client: httpx.AsyncClient, db: Db
 ) -> None:
@@ -219,8 +259,12 @@ async def test_corroboration_counts_reports_of_the_incident(
 
 
 async def test_an_unknown_id_is_404(client: httpx.AsyncClient) -> None:
+    await _submit(client)  # a real report exists; a different id must still miss
+
     response = await client.get(f"/api/reports/{uuid.uuid4()}")
+
     assert response.status_code == 404
+    assert response.json() == {"detail": "report not found"}  # the route's own answer
 
 
 async def test_a_malformed_id_is_422(client: httpx.AsyncClient) -> None:

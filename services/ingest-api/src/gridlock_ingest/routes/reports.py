@@ -56,7 +56,10 @@ async def create_report(payload: ReportCreateRequest, request: Request) -> Repor
 async def get_report(report_id: uuid.UUID, request: Request) -> ReportDetail:
     services = request.app.state.services
     row = await repository.get_report_detail(
-        services.pool, report_id, statement_timeout_ms=services.settings.statement_timeout_ms
+        services.pool,
+        report_id,
+        statement_timeout_ms=services.settings.statement_timeout_ms,
+        pool_timeout=services.settings.pool_timeout,
     )
     if row is None:
         raise HTTPException(status_code=HTTP_404_NOT_FOUND, detail="report not found")
