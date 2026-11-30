@@ -120,9 +120,13 @@ stateDiagram-v2
   in the foreground, on `Try now`, and each time the app is opened. It never gives up: a queued
   report stays until the server answers `202` or `4xx`. No exponential backoff — one phone sends one
   report.
-- **Every attempt carries the same `Idempotency-Key`** header (the `PendingSubmission`'s UUID). It is
-  what lets a retry after a lost response be recognised as the same report — see §10, which is
-  where the server's half of this stands.
+- **Every attempt carries the same `Idempotency-Key`** header (the `PendingSubmission`'s UUID, a
+  v4). It is what lets a retry after a lost response be recognised as the same report: the server
+  answers it with the first report's `202` (ingest.md §4.3). The key is minted **once**, when the
+  `PendingSubmission` is saved (state `Saved`), and reused unchanged for every retry of that saved
+  submission. Any edit to the content — for example after `Rejected`, text kept and edited, then
+  Send — creates a new `PendingSubmission` and so a new key. Without this an edited retry would get
+  `422` (same key, different body) and look rejected.
 - **Timestamps.** `received_at` is set by the server when the request arrives (domain-model §3), so
   a report queued offline is timed by its arrival. E shows the phone's `Saved` time; F shows the
   server's `Received` time.
@@ -186,7 +190,7 @@ On launch the app opens E if a `PendingSubmission` exists, otherwise A with any 
 
 | Request body | Response |
 | --- | --- |
-| `{description: str (1..2000, non-blank), coords?: {lat, lon}, landmark?: str (≤200), category_hint?: str (≤100)}` | `202 {report_id: UUID, received_at: datetime}` · `422` on blank/oversize description |
+| `{description: str (1..2000, non-blank), coords?: {lat, lon}, landmark?: str (≤200), category_hint?: str (≤100)}` | `202 {report_id: UUID, received_at: datetime}` · same key + same body → the first report's `202` · `422` on blank/oversize description, on a non-UUID key, or on a reused key with a different body |
 
 The app sends `description` always, `coords` and `landmark` as `toRequest` (§3) gives them —
 `null`, never omitted-by-accident — and `category_hint` never. Header: `Idempotency-Key: <uuid>`.
@@ -300,13 +304,15 @@ recorded one (a second client surface).
 
 ## 10. Open questions
 
-- [ ] **Duplicate reports from retries — needs the ingest lane.** When a send times out after the
+- [x] ~~**Duplicate reports from retries — needs the ingest lane.** When a send times out after the
       request reached the server, the phone cannot know it arrived, and the retry creates a second
       report. The verifier then links the two as `2 reports`: an **invented corroboration**,
       exactly what Non-negotiable I forbids. The app already sends one `Idempotency-Key` per
       report; `POST /api/reports` must honour it (same key → same `report_id`, no second row) —
-      a change to domain-model §6 and ingest.md, owned by the ingest lane. Until it lands, every
-      ambiguous retry can duplicate.
+      a change to domain-model §6 and ingest.md, owned by the ingest lane.~~ **Decided in
+      `ingest.md` §4.3 (T047):** a nullable `UNIQUE` `Report.idempotency_key`; a replay with the same
+      body returns the first report's `202`, a different body is `422`. The app's rule is §4.1: one
+      key per saved submission, a new key after any edit.
 - [ ] **`ReportCreateRequest` in `@gridlock/contracts`.** It lives in ingest.md §6.2 today, so the app
       declares the request type itself (§6.4). Moving it into `packages/contracts` makes T014 generate
       it for both clients.
