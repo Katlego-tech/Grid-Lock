@@ -196,6 +196,25 @@ describe("send", () => {
 });
 
 describe("idempotency key", () => {
+  // ingest.md §4.3 accepts only the hyphenated 8-4-4-4-12 form, any case. expo-crypto's
+  // randomUUID() gives that form (java.util.UUID#toString on Android, lowercase; iOS
+  // UUID().uuidString, uppercase), so the app must send it exactly as minted: no braces, no
+  // urn:uuid: prefix, no stripped hyphens, no case change.
+  const HYPHENATED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  it.each([
+    ["lowercase, as Android mints it", "3f2b8c1e-9d4a-4e7b-8c2f-1a5d6e7f8091"],
+    ["uppercase, as iOS mints it", "3F2B8C1E-9D4A-4E7B-8C2F-1A5D6E7F8091"],
+  ])("is sent in the hyphenated form the server accepts (%s)", async (_label, minted) => {
+    jest.requireMock("expo-crypto").randomUUID.mockReturnValueOnce(minted);
+    fetchMock.mockResolvedValue(response(202, ok));
+    const { result } = await mount();
+    await act(async () => result.current.send(request));
+
+    expect(headerOf(0)).toBe(minted);
+    expect(headerOf(0)).toMatch(HYPHENATED);
+  });
+
   it("is the same on the first attempt and on every retry", async () => {
     fetchMock.mockResolvedValue(response(503));
     const { result } = await mount();
