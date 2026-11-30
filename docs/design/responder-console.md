@@ -131,7 +131,8 @@ sequenceDiagram
 - **Acknowledge** is not optimistic: the card stays until the server answers. `200`, `404` and `409`
   all mean "this is not open any more" (acknowledged here, gone, or acknowledged by someone else),
   so all three remove it; the immediate poll then reconciles. Only a request that never got an
-  answer, or a `5xx`, keeps the card.
+  answer, or a `5xx`, keeps the card. The request is aborted after 10 s without an answer, and
+  that is the network-error case; an answer that arrives after its abort is discarded.
 - **API origin.** Requests go to the same origin under `/api`. In development, Vite proxies `/api`
   to `VITE_API_TARGET` (default `http://localhost:8000`). No auth header — none is designed (§10).
 
@@ -172,8 +173,9 @@ stateDiagram-v2
     Failed --> Sending : press again
 ```
 
-`Sending`: button disabled, `aria-busy="true"`, label unchanged. `Failed`: inline error under the
-card (frame D, `.ackerr`, `role="alert"`), button enabled. The error clears on the next press.
+`Sending`: button disabled, `aria-busy="true"`, label unchanged. `Sending` ends after 10 s without
+an answer as `Failed`. `Failed`: inline error under the card (frame D, `.ackerr`, `role="alert"`),
+button enabled. The error clears on the next press.
 
 **Expander** (`QueueGroup` with `size ≥ 2`): `Collapsed ⇄ Expanded`, collapsed by default. Kept per
 `groupId` across polls; forgotten when the group leaves the response.

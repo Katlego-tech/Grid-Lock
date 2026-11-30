@@ -6,10 +6,15 @@ import {
   type TierBand,
   QueueContractError,
   ackTarget,
+  ackVariant,
+  dotCount,
+  expanderLabel,
   formatAge,
   formatClock,
   groupQueue,
   locationLabel,
+  reportCountLabel,
+  reviewAckTarget,
   reviewHeadline,
   stripLabel,
 } from "./queue";
@@ -293,6 +298,52 @@ describe("ackTarget", () => {
       item({ report_id: "b", incident_id: "inc-1", corroboration_count: 6 }),
     ]);
     expect(ackTarget(at(band.groups, 0)).label).toBe("Acknowledge both");
+  });
+});
+
+describe("reviewAckTarget", () => {
+  it("acknowledges a review item by its report id, even when it carries an incident_id", () => {
+    expect(reviewAckTarget(item({ report_id: "n-1", incident_id: "inc-9" }))).toEqual({
+      kind: "report",
+      id: "n-1",
+      label: "Acknowledge",
+    });
+  });
+});
+
+describe("dotCount", () => {
+  it("is the corroboration count, capped at three", () => {
+    expect([1, 2, 3, 4, 12].map(dotCount)).toEqual([1, 2, 3, 3, 3]);
+  });
+});
+
+describe("reportCountLabel", () => {
+  it("says `1 report` for one and `{n} reports` otherwise", () => {
+    expect([1, 2, 3, 12].map(reportCountLabel)).toEqual([
+      "1 report",
+      "2 reports",
+      "3 reports",
+      "12 reports",
+    ]);
+  });
+});
+
+describe("expanderLabel", () => {
+  it("names the number of open reports and what pressing does", () => {
+    expect(expanderLabel(3, false)).toBe("▸ Show the 3 reports");
+    expect(expanderLabel(3, true)).toBe("▾ Hide the 3 reports");
+    expect(expanderLabel(2, false)).toBe("▸ Show the 2 reports");
+  });
+});
+
+describe("ackVariant", () => {
+  it("fills the button in the critical band and outlines it in every other", () => {
+    expect(ackVariant("CRITICAL_DISPATCH")).toBe("primary");
+    expect((["URGENT", "ADVISORY", "MONITOR"] as const).map(ackVariant)).toEqual([
+      "outline",
+      "outline",
+      "outline",
+    ]);
   });
 });
 

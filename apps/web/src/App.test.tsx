@@ -37,11 +37,9 @@ describe("App", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Responder queue" })).toBeVisible();
   });
 
-  it("gives the queue region an accessible name for screen readers", async () => {
+  it("names the queue region after the page, so screen readers land on it by name", async () => {
     await renderLiveApp();
-    expect(
-      screen.getByRole("main", { name: "Open reports, most urgent first" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("main", { name: "Responder queue" })).toBeInTheDocument();
   });
 
   it("keeps the mark decorative, so the product name is read once", async () => {
