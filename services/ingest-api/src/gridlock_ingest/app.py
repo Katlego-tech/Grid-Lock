@@ -9,7 +9,8 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from psycopg_pool import AsyncConnectionPool
 from starlette.types import Receive, Scope, Send
 
@@ -53,8 +54,17 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(queue.router)
 
     @app.get("/healthz", include_in_schema=False)
-    async def healthz() -> dict[str, str]:
-        return {"status": "ok"}
+    async def healthz(request: Request) -> JSONResponse:
+        """Ready means the database answers. The broker is deliberately not part of it:
+        accepting reports while the broker is down is the design (ingest.md section 4)."""
+        services: Services = request.app.state.services
+        try:
+            async with services.pool.connection(timeout=services.settings.pool_timeout) as conn:
+                await conn.execute("SELECT 1")
+        except Exception as exc:
+            log.warning("health check: database unavailable: %s", exc)
+            return JSONResponse({"status": "database unavailable"}, status_code=503)
+        return JSONResponse({"status": "ok"})
 
     return app
 

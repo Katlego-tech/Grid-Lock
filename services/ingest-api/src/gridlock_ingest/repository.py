@@ -40,13 +40,14 @@ async def insert_report_with_outbox(
     event: ReportReceived,
     body: bytes,
     statement_timeout_ms: int,
+    pool_timeout: float,
 ) -> None:
     """INSERT the report (RECEIVED) and its outbox row (PENDING) in one transaction.
 
     Commits both or neither (ingest.md invariant 3). The id and the time come from the caller,
     so the row, the outbox payload and the response all carry the same ones (invariant 2)."""
     coords = event.reported_coords
-    async with pool.connection() as conn, conn.transaction():
+    async with pool.connection(timeout=pool_timeout) as conn, conn.transaction():
         await _statement_timeout(conn, statement_timeout_ms)
         await conn.execute(
             """
