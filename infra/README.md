@@ -119,7 +119,7 @@ uv sync
 uv run pytest
 ```
 
-By default the suite builds `postgres/Dockerfile`, starts it and `rabbitmq:4.1-management` in
+By default the suite builds `postgres/Dockerfile`, starts it and `rabbitmq:4.1.8-management` (pinned by digest, as in compose) in
 Docker, so Docker must be running. To use servers you already run, set
 `GRIDLOCK_TEST_DATABASE_URL` (a superuser DSN), `GRIDLOCK_TEST_AMQP_URL` and
 `GRIDLOCK_TEST_RABBITMQ_API` (see `tests/conftest.py`). With neither, the suite errors rather

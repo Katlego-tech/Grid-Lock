@@ -52,7 +52,10 @@ DEFINITIONS = INFRA / "rabbitmq" / "definitions.json"
 
 # Kept in step with docker-compose.yml, so the suite tests what `compose up` runs.
 POSTGRES_TEST_TAG = "gridlock/postgres:test"
-RABBITMQ_IMAGE = "rabbitmq:4.1-management"
+RABBITMQ_IMAGE = (
+    "rabbitmq:4.1.8-management"
+    "@sha256:abcf6bc2eb4ff990bf041e605c485938739c5c98c513e0bc30a0ae9d0664be45"
+)
 
 
 # --------------------------------------------------------------- Postgres ---
