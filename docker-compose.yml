@@ -4,7 +4,7 @@
 #   docker compose up -d
 #
 # The four services (ingest-api, triage-engine, verifier, rag-index) join this file as
-# each one is built. Images are pinned to a release line, never `latest`.
+# each one is built; ingest-api is the first. Images are pinned to a release line, never `latest`.
 #
 # Check it came up:  docker compose ps -a   (postgres and rabbitmq "healthy";
 # db-migrate and rabbitmq-topology "exited (0)" once the schema and queues are loaded)
@@ -99,6 +99,34 @@ services:
         --data-binary @/definitions.json http://rabbitmq:15672/api/definitions
         && echo "gridlock topology loaded"
     restart: "no"
+
+  # POST /api/reports: stores the report, acknowledges it, publishes report.received through
+  # the outbox (docs/design/ingest.md). Starts once the schema and the queues exist.
+  ingest-api:
+    build:
+      context: .
+      dockerfile: services/ingest-api/Dockerfile
+    image: gridlock/ingest-api:dev
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      rabbitmq-topology:
+        condition: service_completed_successfully
+    environment:
+      # Passwords containing URL-reserved characters (@ : / %) must be percent-encoded in .env.
+      GRIDLOCK_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/gridlock
+      GRIDLOCK_AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/%2F
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      start_period: 20s
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
 
 volumes:
   pgdata:
