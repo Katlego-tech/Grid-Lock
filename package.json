@@ -6,7 +6,8 @@
     "node": "^24.15.0"
   },
   "workspaces": [
-    "packages/contracts/ts"
+    "packages/contracts/ts",
+    "apps/mobile"
   ],
   "scripts": {
     "lint": "npm run lint --workspaces",
