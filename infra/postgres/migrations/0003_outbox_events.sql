@@ -10,7 +10,8 @@
 --
 --   * a row is committed together with its report and is never given up on: there is no
 --     FAILED status (ingest.md invariant 4), only PENDING until the broker confirms
---   * PUBLISHED is final (section 5.2 draws no transition out of it), and a row is
+--   * PUBLISHED is final (section 5.2 draws no transition out of it, and nothing about a
+--     published row changes afterwards), and a row is
 --     PUBLISHED exactly when it has a published_at
 --   * outbox rows are never deleted: they are the record of what was announced
 
@@ -34,8 +35,8 @@ CREATE INDEX outbox_events_pending_ix ON outbox_events (created_at) WHERE status
 CREATE FUNCTION outbox_events_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-    IF TG_OP = 'UPDATE' AND OLD.status = 'PUBLISHED' AND NEW.status <> 'PUBLISHED' THEN
-        RAISE EXCEPTION 'outbox_events %: PUBLISHED is final', OLD.id
+    IF TG_OP = 'UPDATE' AND OLD.status = 'PUBLISHED' THEN
+        RAISE EXCEPTION 'outbox_events %: a PUBLISHED row is final', OLD.id
             USING ERRCODE = 'check_violation';
     END IF;
     IF TG_OP IN ('DELETE', 'TRUNCATE') THEN
