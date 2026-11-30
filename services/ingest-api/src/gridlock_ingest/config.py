@@ -23,9 +23,10 @@ class Settings:
     sweep_interval: float = 1.0
     sweep_min_age: float = 2.0
     sweep_batch_size: int = 100
-    # The publisher's background reconnect backoff.
-    reconnect_initial: float = 0.5
-    reconnect_max: float = 5.0
+    # The publisher's background reconnect backoff. Capped at 1s so that a broker that comes back
+    # is found within a second, leaving the sweep room to finish inside the 5s end-to-end budget.
+    reconnect_initial: float = 0.25
+    reconnect_max: float = 1.0
     pool_max_size: int = 10
     # How long the request path waits for a pooled connection before failing: the ack budget
     # (ingest.md section 4.2) cannot absorb the pool library's 30s default.
