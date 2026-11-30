@@ -10,14 +10,19 @@
   "scripts": {
     "lint": "eslint . && prettier --check . && tsc --noEmit",
     "test": "jest",
+    "tokens": "node scripts/generate-tokens.mjs",
     "build": "expo export --platform android"
   },
   "jest": {
     "preset": "jest-expo"
   },
   "dependencies": {
+    "@expo-google-fonts/atkinson-hyperlegible": "0.4.1",
+    "@expo-google-fonts/barlow-condensed": "0.4.1",
+    "@expo-google-fonts/ibm-plex-mono": "0.4.1",
     "@gridlock/contracts": "0.1.0",
     "expo": "57.0.20",
+    "expo-font": "57.0.4",
     "react": "19.2.3",
     "react-native": "0.86.3"
   },
@@ -25,6 +30,7 @@
     "@eslint/js": "10.0.1",
     "@react-native/jest-preset": "0.86.3",
     "@types/jest": "29.5.14",
+    "@types/node": "24.19.0",
     "@types/react": "19.2.18",
     "eslint": "10.11.0",
     "eslint-plugin-react-hooks": "7.1.1",
