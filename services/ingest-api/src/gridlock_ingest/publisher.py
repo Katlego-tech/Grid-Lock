@@ -19,6 +19,7 @@ from aio_pika.abc import (
     AbstractConnection,
     AbstractExchange,
 )
+from aiormq.abc import DeliveredMessage
 
 from gridlock_contracts.messages import EXCHANGE
 from gridlock_ingest.config import Settings
@@ -77,13 +78,16 @@ class Publisher:
         try:
             async with asyncio.timeout(self._settings.publish_timeout):
                 # mandatory: a message no queue is bound for is returned, not silently dropped.
-                await exchange.publish(message, routing_key, mandatory=True)
+                confirmation = await exchange.publish(message, routing_key, mandatory=True)
         except TimeoutError:
             raise PublishFailed(
                 f"no broker confirm within {self._settings.publish_timeout}s"
             ) from None
         except Exception as exc:
             raise PublishFailed(f"{type(exc).__name__}: {exc}") from exc
+        if isinstance(confirmation, DeliveredMessage):
+            # A basic.return: the broker took the message and handed it back unrouted.
+            raise PublishFailed("the broker returned the message: no queue is bound for it")
 
     async def _run(self) -> None:
         delay = self._settings.reconnect_initial
@@ -102,7 +106,9 @@ class Publisher:
             else:
                 try:
                     connection.close_callbacks.add(on_lost)
-                    channel = await connection.channel(publisher_confirms=True)
+                    channel = await connection.channel(
+                        publisher_confirms=True, on_return_raises=True
+                    )
                     channel.close_callbacks.add(on_lost)
                     exchange = await channel.get_exchange(EXCHANGE, ensure=True)
                     self._connection, self._channel, self._exchange = connection, channel, exchange

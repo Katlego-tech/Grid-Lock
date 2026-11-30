@@ -329,3 +329,13 @@ def test_outbox_rows_are_never_deleted(db: psycopg.Connection) -> None:
         db.execute("DELETE FROM outbox_events WHERE id = %s", (oid,))
     with f.refused(db, errors.CheckViolation):
         db.execute("TRUNCATE outbox_events")
+
+
+def test_a_published_row_cannot_be_changed_at_all(db: psycopg.Connection) -> None:
+    oid = _outbox(db, "PUBLISHED")
+    with f.refused(db, errors.CheckViolation):
+        db.execute(
+            "UPDATE outbox_events SET attempt_count = attempt_count + 1 WHERE id = %s", (oid,)
+        )
+    with f.refused(db, errors.CheckViolation):
+        db.execute("UPDATE outbox_events SET last_error = 'late' WHERE id = %s", (oid,))

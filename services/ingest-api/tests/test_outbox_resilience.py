@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from conftest import Broker, Db, RunningApp
@@ -13,6 +14,19 @@ from gridlock_ingest.config import Settings
 from gridlock_ingest.database import open_pool
 from gridlock_ingest.outbox import sweep_once
 from gridlock_ingest.publisher import Publisher
+
+
+def _insert_raw_pending(db: Db, payload: str, *, age_s: float) -> uuid.UUID:
+    """A PENDING outbox row with this exact payload text, `age_s` old."""
+    outbox_id = uuid.uuid4()
+    db.execute(
+        "INSERT INTO outbox_events (id, event_type, payload, created_at)"
+        " VALUES (%s, 'report.received', %s::jsonb, now() - make_interval(secs => %s))",
+        outbox_id,
+        payload,
+        age_s,
+    )
+    return outbox_id
 
 
 def _insert_pending(db: Db, *, age_s: float = 10.0) -> tuple[uuid.UUID, ReportReceived]:
@@ -145,8 +159,7 @@ async def test_a_down_broker_does_not_hold_up_the_request(
 ) -> None:
     async with running_app() as client:
         await broker.stop()
-        # let the publisher notice the broker went away
-        await asyncio.sleep(1.0)
+        await _wait_until(lambda: not client.services.publisher.is_open)
         for _ in range(3):
             started = time.monotonic()
             response = await client.post("/api/reports", json={"description": "Power line down"})
@@ -154,6 +167,13 @@ async def test_a_down_broker_does_not_hold_up_the_request(
             assert response.status_code == 202
             assert elapsed < 1.0, f"the ack took {elapsed:.2f}s with the broker down"
         await broker.start()
+
+
+async def _wait_until(done: Callable[[], bool], timeout_s: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout_s
+    while not done():
+        assert time.monotonic() < deadline, "gave up waiting"
+        await asyncio.sleep(0.05)
 
 
 async def _wait_published(db: Db, outbox_id: uuid.UUID, timeout_s: float = 5.0) -> None:
@@ -164,3 +184,49 @@ async def _wait_published(db: Db, outbox_id: uuid.UUID, timeout_s: float = 5.0) 
             return
         await asyncio.sleep(0.05)
     raise AssertionError(f"outbox row {outbox_id} was not marked PUBLISHED within {timeout_s}s")
+
+
+async def test_a_message_the_broker_cannot_route_is_not_marked_published(
+    running_app: RunningApp, db: Db, broker: Broker
+) -> None:
+    """The broker accepts it and hands it straight back (basic.return) because no queue is
+    bound for the key. That is not a delivery: the row stays PENDING until the binding is back."""
+    await broker.unbind_triage_queue()
+    async with running_app() as client:
+        response = await client.post("/api/reports", json={"description": "Sinkhole on 5th Ave"})
+
+        assert response.status_code == 202
+        row = db.one("SELECT status::text, attempt_count, last_error FROM outbox_events")
+        assert row is not None
+        assert row[0] == "PENDING"
+        assert row[1] >= 1
+        assert row[2]
+        assert db.one("SELECT state::text FROM reports") == ("RECEIVED",)
+
+        await broker.bind_triage_queue()
+        (message,) = await broker.messages(1, timeout_s=5)
+        received = decode("report.received", message.body)
+        assert isinstance(received, ReportReceived)
+        assert str(received.report_id) == response.json()["report_id"]
+        await _wait_published(db, uuid.UUID(str(db.all("SELECT id FROM outbox_events")[0][0])))
+
+
+async def test_a_row_that_cannot_be_encoded_does_not_block_the_rows_behind_it(
+    running_app: RunningApp, db: Db, broker: Broker
+) -> None:
+    poison_id = _insert_raw_pending(db, '{"report_id": "not-a-uuid"}', age_s=30.0)
+    good_id, event = _insert_pending(db, age_s=10.0)
+
+    async with running_app():
+        (message,) = await broker.messages(1, timeout_s=5)
+        assert decode("report.received", message.body) == event
+        await _wait_published(db, good_id)
+
+        row = db.one(
+            "SELECT status::text, attempt_count, last_error FROM outbox_events WHERE id = %s",
+            poison_id,
+        )
+        assert row is not None
+        assert row[0] == "PENDING"
+        assert row[1] >= 1
+        assert row[2]

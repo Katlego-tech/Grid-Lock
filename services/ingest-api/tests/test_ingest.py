@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import time
+import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from uuid import UUID
 
-import httpx
+import psycopg
+import pytest
+from psycopg import sql
 
-from conftest import Broker, Db
+from conftest import AppClient, Broker, Db, PostgresServer, RunningApp
 from gridlock_contracts.messages import ReportReceived, decode
 from gridlock_contracts.models import Coordinates
 
 
 async def test_a_report_is_stored_acknowledged_and_published(
-    client: httpx.AsyncClient, db: Db, broker: Broker
+    client: AppClient, db: Db, broker: Broker
 ) -> None:
     description = "  Burst water main flooding the road outside the clinic  "
     response = await client.post(
@@ -74,9 +79,7 @@ async def test_a_report_is_stored_acknowledged_and_published(
     )
 
 
-async def test_the_outbox_payload_is_the_published_message(
-    client: httpx.AsyncClient, db: Db
-) -> None:
+async def test_the_outbox_payload_is_the_published_message(client: AppClient, db: Db) -> None:
     response = await client.post("/api/reports", json={"description": "Pothole on Main Road"})
     assert response.status_code == 202
 
@@ -88,7 +91,7 @@ async def test_the_outbox_payload_is_the_published_message(
 
 
 async def test_optional_fields_may_be_absent_or_explicitly_null(
-    client: httpx.AsyncClient, db: Db, broker: Broker
+    client: AppClient, db: Db, broker: Broker
 ) -> None:
     """The mobile app sends coords and landmark as explicit null and never sends category_hint."""
     response = await client.post(
@@ -110,12 +113,76 @@ async def test_optional_fields_may_be_absent_or_explicitly_null(
     assert received.category_hint is None
 
 
-async def test_each_report_gets_its_own_id_and_outbox_row(
-    client: httpx.AsyncClient, db: Db
-) -> None:
+async def test_each_report_gets_its_own_id_and_outbox_row(client: AppClient, db: Db) -> None:
     first = await client.post("/api/reports", json={"description": "Fallen tree"})
     second = await client.post("/api/reports", json={"description": "Fallen tree"})
 
     assert first.json()["report_id"] != second.json()["report_id"]
     rows = db.all("SELECT count(*), count(DISTINCT id) FROM outbox_events")
     assert rows == [(2, 2)]
+
+
+@pytest.fixture
+def bare_database_url(postgres_server: PostgresServer) -> Iterator[str]:
+    """A database with no tables at all: any insert into it fails."""
+    dbname = f"bare_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(postgres_server.admin_dsn, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(dbname)))
+    try:
+        yield postgres_server.dsn(dbname)
+    finally:
+        with psycopg.connect(postgres_server.admin_dsn, autocommit=True) as admin:
+            admin.execute(
+                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(dbname))
+            )
+
+
+async def test_when_the_insert_fails_nothing_is_acknowledged_or_published(
+    running_app: RunningApp, bare_database_url: str, db: Db, broker: Broker
+) -> None:
+    async with running_app(database_url=bare_database_url) as client:
+        response = await client.post("/api/reports", json={"description": "Water in the street"})
+
+        assert response.status_code >= 500
+        assert "report_id" not in response.text
+    assert db.all("SELECT id FROM reports") == []
+    assert db.all("SELECT id FROM outbox_events") == []
+    assert await broker.messages(1, timeout_s=1.0) == []
+
+
+async def test_a_pool_that_cannot_give_a_connection_fails_fast_not_after_30_seconds(
+    running_app: RunningApp, db: Db
+) -> None:
+    async with running_app(pool_max_size=1, pool_timeout=0.1) as client:
+        async with client.services.pool.connection():  # hold the pool's only connection
+            started = time.monotonic()
+            response = await client.post("/api/reports", json={"description": "Gas smell"})
+            elapsed = time.monotonic() - started
+
+        assert response.status_code >= 500
+        assert elapsed < 2.0, f"the request waited {elapsed:.1f}s for a connection"
+    assert db.all("SELECT id FROM reports") == []
+
+
+async def test_healthz_answers_from_the_database_and_not_the_broker(
+    running_app: RunningApp, broker: Broker
+) -> None:
+    async with running_app() as client:
+        assert (await client.get("/healthz")).status_code == 200
+
+        await broker.stop()
+        try:
+            assert (await client.get("/healthz")).status_code == 200, (
+                "accepting reports with the broker down is the design; health must agree"
+            )
+        finally:
+            await broker.start()
+
+
+async def test_healthz_is_503_when_the_database_cannot_be_reached(running_app: RunningApp) -> None:
+    async with (
+        running_app(pool_max_size=1, pool_timeout=0.1) as client,
+        client.services.pool.connection(),
+    ):
+        response = await client.get("/healthz")
+    assert response.status_code == 503

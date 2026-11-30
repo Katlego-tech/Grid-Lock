@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import json
 import socket
 import time
 import urllib.request
@@ -47,8 +46,13 @@ MIGRATE_SH = POSTGRES_DIR / "migrate.sh"
 DEFINITIONS = REPO / "infra" / "rabbitmq" / "definitions.json"
 
 POSTGRES_TEST_TAG = "gridlock/postgres:ingest-test"
-RABBITMQ_IMAGE = "rabbitmq:4.1-management"
+RABBITMQ_IMAGE = (
+    "rabbitmq:4.1.8-management"
+    "@sha256:abcf6bc2eb4ff990bf041e605c485938739c5c98c513e0bc30a0ae9d0664be45"
+)
 QUEUE = "triage.report_received"
+EXCHANGE = "gridlock"
+ROUTING_KEY = "report.received"
 BROKER_USER, BROKER_PASSWORD = "gridlock", "gridlock-test"
 DB_PASSWORD = "gridlock-test"
 
@@ -192,6 +196,25 @@ class Broker:
                     raise
                 await asyncio.sleep(0.5)
 
+    async def _with_queue(self, action: str) -> None:
+        connection = await aio_pika.connect(self.amqp_url, timeout=10)
+        try:
+            channel = await connection.channel()
+            queue = await channel.get_queue(QUEUE, ensure=True)
+            if action == "unbind":
+                await queue.unbind(EXCHANGE, ROUTING_KEY)
+            else:
+                await queue.bind(EXCHANGE, ROUTING_KEY)
+        finally:
+            await connection.close()
+
+    async def unbind_triage_queue(self) -> None:
+        """Make report.received unroutable: the exchange stays, no queue is bound for it."""
+        await self._with_queue("unbind")
+
+    async def bind_triage_queue(self) -> None:
+        await self._with_queue("bind")
+
     async def purge(self) -> None:
         connection = await aio_pika.connect(self.amqp_url, timeout=10)
         try:
@@ -252,12 +275,14 @@ async def broker(_broker_container: Broker) -> AsyncIterator[Broker]:
     if not _broker_container.running:
         await _broker_container.start()
     await _broker_container.wait_ready()
+    await _broker_container.bind_triage_queue()  # idempotent: a test may have unbound it
     await _broker_container.purge()
     try:
         yield _broker_container
     finally:
         if not _broker_container.running:
             await _broker_container.start()
+        await _broker_container.bind_triage_queue()
 
 
 # -------------------------------------------------------------------- app ---
@@ -266,7 +291,18 @@ async def broker(_broker_container: Broker) -> AsyncIterator[Broker]:
 # test overrides them back to the defaults it is specified with (ingest.md section 9.2).
 FAST: dict[str, Any] = {"sweep_interval": 0.2, "sweep_min_age": 0.5}
 
-RunningApp = Callable[..., AbstractAsyncContextManager[httpx.AsyncClient]]
+
+class AppClient(httpx.AsyncClient):
+    """An HTTP client that also holds the app it talks to, for tests that reach inside it."""
+
+    app: FastAPI
+
+    @property
+    def services(self) -> Any:
+        return self.app.state.services
+
+
+RunningApp = Callable[..., AbstractAsyncContextManager[AppClient]]
 
 
 @pytest.fixture
@@ -274,9 +310,7 @@ def running_app(database_url: str, broker: Broker) -> RunningApp:
     """A factory: `async with running_app(**settings) as client` runs the app, lifespan and all."""
 
     @asynccontextmanager
-    async def run(
-        wait_for_publisher: bool = True, **overrides: Any
-    ) -> AsyncGenerator[httpx.AsyncClient]:
+    async def run(wait_for_publisher: bool = True, **overrides: Any) -> AsyncGenerator[AppClient]:
         base = Settings(
             database_url=database_url,
             amqp_url=broker.amqp_url,
@@ -290,15 +324,17 @@ def running_app(database_url: str, broker: Broker) -> RunningApp:
         async with app.router.lifespan_context(app):
             if wait_for_publisher:
                 await app.state.services.publisher.wait_connected(30)
-            transport = httpx.ASGITransport(app=app)
-            async with httpx.AsyncClient(transport=transport, base_url="http://ingest") as client:
+            # An unhandled error is a 500 response, as it is under uvicorn, not a raised exception.
+            transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+            async with AppClient(transport=transport, base_url="http://ingest") as client:
+                client.app = app
                 yield client
 
     return run
 
 
 @pytest_asyncio.fixture
-async def client(running_app: RunningApp) -> AsyncIterator[httpx.AsyncClient]:
+async def client(running_app: RunningApp) -> AsyncIterator[AppClient]:
     async with running_app() as c:
         yield c
 
@@ -326,7 +362,3 @@ class Db:
 @pytest.fixture
 def db(database_url: str) -> Db:
     return Db(database_url)
-
-
-def json_loads(body: bytes) -> dict[str, Any]:
-    return cast(dict[str, Any], json.loads(body))

@@ -37,6 +37,7 @@ async def create_report(payload: ReportCreateRequest, request: Request) -> Repor
         event=event,
         body=body,
         statement_timeout_ms=services.settings.statement_timeout_ms,
+        pool_timeout=services.settings.pool_timeout,
     )
 
     # Committed. From here the answer is 202 whatever the broker does.
