@@ -1,12 +1,13 @@
 {
   "name": "gridlock",
   "private": true,
-  "description": "npm workspace root: links @gridlock/contracts for the TypeScript clients. apps/web keeps its own lockfile until it joins.",
+  "description": "npm workspace root: links @gridlock/contracts for the TypeScript clients.",
   "engines": {
     "node": "^24.15.0"
   },
   "workspaces": [
-    "packages/contracts/ts"
+    "packages/contracts/ts",
+    "apps/web"
   ],
   "scripts": {
     "lint": "npm run lint --workspaces",
