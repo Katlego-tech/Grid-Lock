@@ -29,9 +29,10 @@ def _headers(key: str | None = FIRST_UUID) -> dict[str, str]:
 
 
 async def _nothing_written(db: Db, broker: Broker, reports: int = 0) -> None:
+    """Only `reports` rows exist, and nothing more is on the queue (earlier messages were taken)."""
     assert db.one("SELECT count(*) FROM reports") == (reports,)
     assert db.one("SELECT count(*) FROM outbox_events") == (reports,)
-    assert len(await broker.messages(reports + 1, timeout_s=1.0)) == reports
+    assert await broker.messages(1, timeout_s=1.0) == []
 
 
 async def test_the_same_key_twice_returns_the_first_report(

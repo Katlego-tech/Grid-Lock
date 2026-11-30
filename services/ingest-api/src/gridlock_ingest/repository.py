@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from psycopg import AsyncConnection
@@ -31,6 +32,45 @@ async def _statement_timeout(conn: AsyncConnection[Any], milliseconds: int) -> N
     await conn.execute("SELECT set_config('statement_timeout', %s, true)", (str(milliseconds),))
 
 
+@dataclass(frozen=True)
+class Created:
+    """This request was the first: the report and its outbox row are committed."""
+
+
+@dataclass(frozen=True)
+class Replay:
+    """The key already had a report. Nothing was written. `same_body` is the database's answer."""
+
+    report_id: uuid.UUID
+    received_at: datetime
+    same_body: bool
+
+
+InsertOutcome = Created | Replay
+
+# The one point expression: the INSERT stores it, and the replay compares against it.
+_POINT = "ST_SetSRID(ST_MakePoint(%(lon)s::float8, %(lat)s::float8), 4326)::geography"
+
+_INSERT_REPORT = f"""
+INSERT INTO reports (id, description, reported_coords, reported_landmark,
+                     category_hint, state, received_at, idempotency_key)
+VALUES (%(id)s, %(description)s, {_POINT},
+        %(landmark)s, %(hint)s, 'RECEIVED', %(received_at)s, %(key)s)
+ON CONFLICT (idempotency_key) DO NOTHING
+RETURNING id, received_at
+"""
+
+# Stored (normalised) values against what this request would have stored, NULL-safe.
+_SELECT_REPLAY = f"""
+SELECT id, received_at,
+       description IS NOT DISTINCT FROM %(description)s::text
+       AND reported_landmark IS NOT DISTINCT FROM %(landmark)s::text
+       AND category_hint IS NOT DISTINCT FROM %(hint)s::text
+       AND ST_AsEWKB(reported_coords::geometry) IS NOT DISTINCT FROM ST_AsEWKB({_POINT}::geometry)
+  FROM reports WHERE idempotency_key = %(key)s
+"""
+
+
 async def insert_report_with_outbox(
     pool: AsyncConnectionPool,
     *,
@@ -39,36 +79,41 @@ async def insert_report_with_outbox(
     body: bytes,
     statement_timeout_ms: int,
     pool_timeout: float,
-) -> None:
+    idempotency_key: uuid.UUID | None = None,
+) -> InsertOutcome:
     """INSERT the report (RECEIVED) and its outbox row (PENDING) in one transaction.
 
     Commits both or neither (ingest.md invariant 3). The id and the time come from the caller,
-    so the row, the outbox payload and the response all carry the same ones (invariant 2)."""
+    so the row, the outbox payload and the response all carry the same ones (invariant 2).
+
+    With a key (section 4.3) a key that already has a report writes nothing and returns Replay:
+    the INSERT does nothing and the lookup is a new statement, so under READ COMMITTED it sees a
+    concurrent first request's row once that commits."""
     coords = event.reported_coords
+    params = {
+        "id": event.report_id,
+        "description": event.description,
+        "lon": coords.lon if coords else None,
+        "lat": coords.lat if coords else None,
+        "landmark": event.reported_landmark,
+        "hint": event.category_hint,
+        "received_at": event.received_at,
+        "key": idempotency_key,
+    }
     async with pool.connection(timeout=pool_timeout) as conn, conn.transaction():
         await _statement_timeout(conn, statement_timeout_ms)
-        await conn.execute(
-            """
-            INSERT INTO reports (id, description, reported_coords, reported_landmark,
-                                 category_hint, state, received_at)
-            VALUES (%(id)s, %(description)s,
-                    ST_SetSRID(ST_MakePoint(%(lon)s::float8, %(lat)s::float8), 4326)::geography,
-                    %(landmark)s, %(hint)s, 'RECEIVED', %(received_at)s)
-            """,
-            {
-                "id": event.report_id,
-                "description": event.description,
-                "lon": coords.lon if coords else None,
-                "lat": coords.lat if coords else None,
-                "landmark": event.reported_landmark,
-                "hint": event.category_hint,
-                "received_at": event.received_at,
-            },
-        )
+        cursor = await conn.execute(_INSERT_REPORT, params)  # type: ignore[arg-type]
+        if await cursor.fetchone() is None:
+            cursor = await conn.execute(_SELECT_REPLAY, params)  # type: ignore[arg-type]
+            row = await cursor.fetchone()
+            if row is None:  # unreachable: the key conflicted, and rows are never deleted
+                raise RuntimeError("idempotency key conflicted but no report holds it")
+            return Replay(*row)
         await conn.execute(
             "INSERT INTO outbox_events (id, event_type, payload) VALUES (%s, %s, %s)",
             (outbox_id, event.routing_key, Jsonb(json.loads(body))),
         )
+    return Created()
 
 
 async def mark_published(conn: AsyncConnection[Any], outbox_id: uuid.UUID) -> bool:
