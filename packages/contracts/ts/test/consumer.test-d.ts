@@ -3,9 +3,15 @@
 // or added Pydantic field fails `tsc` here rather than reaching a client at runtime.
 import type {
   Coordinates,
+  IncidentAcknowledgeResponse,
   IncidentUpdated,
   LocationConfidence,
   QueueItem,
+  QueueResponse,
+  ReportAcknowledgeResponse,
+  ReportCreateRequest,
+  ReportCreateResponse,
+  ReportDetail,
   ReportState,
   Tier,
 } from "@gridlock/contracts";
@@ -70,6 +76,55 @@ const incident: IncidentUpdated = {
   peak_tier: "URGENT",
 };
 
+// A request body: only description is required, so a client may omit the rest...
+const bare: ReportCreateRequest = { description: "power line down" };
+const noCoords: ReportCreateRequest = { description: "power line down", landmark: "Spar" };
+// ...or send them as explicit null, as the mobile app does.
+const nulled: ReportCreateRequest = {
+  description: "power line down",
+  coords: null,
+  landmark: null,
+  category_hint: null,
+};
+const full: ReportCreateRequest = {
+  description: "break-in",
+  coords: point,
+  category_hint: "crime",
+};
+// @ts-expect-error -- description is required
+const noText: ReportCreateRequest = { coords: point };
+
+// Responses carry every field; a timestamp is an ISO string on the wire.
+const created: ReportCreateResponse = {
+  report_id: "7b89d4e5-6f1a-4d2b-9e3c-8f1a2b3c4d5e",
+  received_at: "2026-09-29T12:00:00Z",
+};
+const queue: QueueResponse = { items: [item, stale] };
+const acked: ReportAcknowledgeResponse = { state: "ACKNOWLEDGED" };
+const incidentAcked: IncidentAcknowledgeResponse = {
+  state: "ACKNOWLEDGED",
+  report_ids: ["7b89d4e5-6f1a-4d2b-9e3c-8f1a2b3c4d5e"],
+};
+// @ts-expect-error -- an acknowledge response only ever says ACKNOWLEDGED
+const wrongState: ReportAcknowledgeResponse = { state: "TRIAGED" };
+// @ts-expect-error -- the same for an incident
+const wrongIncidentState: IncidentAcknowledgeResponse = { state: "TRIAGED", report_ids: [] };
+
+// An untriaged report's detail: every triage field null, evidence included.
+const untriaged: ReportDetail = {
+  ...stale,
+  failure_reason: null,
+  reported_coords: point,
+  reported_landmark: null,
+  category_hint: null,
+  evidence: null,
+  resolved_coords: null,
+  model_id: null,
+  prompt_version: null,
+};
+// @ts-expect-error -- evidence is always on the wire: null before triage, never omitted
+const noEvidence: ReportDetail = { ...untriaged, evidence: undefined };
+
 export const used = [
   item,
   stale,
@@ -80,4 +135,17 @@ export const used = [
   invented,
   point,
   incident,
+  bare,
+  noCoords,
+  nulled,
+  full,
+  noText,
+  created,
+  queue,
+  acked,
+  incidentAcked,
+  wrongState,
+  wrongIncidentState,
+  untriaged,
+  noEvidence,
 ];
