@@ -6,26 +6,13 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel
 from starlette.status import HTTP_202_ACCEPTED
 
 from gridlock_contracts.messages import ReportReceived, encode
-from gridlock_contracts.models import Coordinates
+from gridlock_contracts.models import ReportCreateRequest, ReportCreateResponse
 from gridlock_ingest import outbox, repository
 
 router = APIRouter()
-
-
-class ReportCreateRequest(BaseModel):
-    description: str
-    coords: Coordinates | None = None
-    landmark: str | None = None
-    category_hint: str | None = None
-
-
-class ReportCreateResponse(BaseModel):
-    report_id: uuid.UUID
-    received_at: datetime
 
 
 @router.post("/api/reports", status_code=HTTP_202_ACCEPTED)

@@ -6,8 +6,8 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import httpx
-from conftest import Broker, Db
 
+from conftest import Broker, Db
 from gridlock_contracts.messages import ReportReceived, decode
 from gridlock_contracts.models import Coordinates
 

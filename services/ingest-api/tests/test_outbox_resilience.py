@@ -7,8 +7,7 @@ import time
 import uuid
 from datetime import UTC, datetime
 
-from conftest import RunningApp, Broker, Db
-
+from conftest import Broker, Db, RunningApp
 from gridlock_contracts.messages import ReportReceived, decode, encode
 from gridlock_ingest.config import Settings
 from gridlock_ingest.database import open_pool
@@ -20,7 +19,11 @@ def _insert_pending(db: Db, *, age_s: float = 10.0) -> tuple[uuid.UUID, ReportRe
     """A report and its PENDING outbox row, as the transaction leaves them, `age_s` old."""
     received_at = datetime.now(UTC)
     event = ReportReceived(
-        report_id=uuid.uuid4(), description="Crashed truck blocking the N1", received_at=received_at
+        report_id=uuid.uuid4(),
+        description="Crashed truck blocking the N1",
+        reported_landmark=None,
+        category_hint=None,
+        received_at=received_at,
     )
     _, body = encode(event)
     outbox_id = uuid.uuid4()
@@ -68,6 +71,7 @@ async def test_a_report_submitted_while_the_broker_is_down_still_reaches_the_que
         assert isinstance(received, ReportReceived)
         assert received.report_id == report_id
 
+        published = None
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             published = db.one("SELECT status::text, published_at IS NOT NULL FROM outbox_events")

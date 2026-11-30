@@ -16,8 +16,8 @@ import logging
 import aio_pika
 from aio_pika.abc import (
     AbstractChannel,
-    AbstractExchange,
     AbstractConnection,
+    AbstractExchange,
 )
 
 from gridlock_contracts.messages import EXCHANGE
@@ -89,6 +89,10 @@ class Publisher:
         delay = self._settings.reconnect_initial
         while True:
             lost = asyncio.Event()
+
+            def on_lost(*_: object, event: asyncio.Event = lost) -> None:
+                event.set()
+
             try:
                 connection = await aio_pika.connect(self._settings.amqp_url, timeout=5)
             except asyncio.CancelledError:
@@ -97,9 +101,9 @@ class Publisher:
                 log.warning("broker unreachable (%s); retrying in %.1fs", exc, delay)
             else:
                 try:
-                    connection.close_callbacks.add(lambda *_: lost.set())
+                    connection.close_callbacks.add(on_lost)
                     channel = await connection.channel(publisher_confirms=True)
-                    channel.close_callbacks.add(lambda *_: lost.set())
+                    channel.close_callbacks.add(on_lost)
                     exchange = await channel.get_exchange(EXCHANGE, ensure=True)
                     self._connection, self._channel, self._exchange = connection, channel, exchange
                     self._connected.set()

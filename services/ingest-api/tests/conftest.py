@@ -19,7 +19,7 @@ import socket
 import time
 import urllib.request
 import uuid
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -264,7 +264,7 @@ async def broker(_broker_container: Broker) -> AsyncIterator[Broker]:
 
 # Short sweep timings so a test does not sit through the production defaults; the broker-down
 # test overrides them back to the defaults it is specified with (ingest.md section 9.2).
-FAST = {"sweep_interval": 0.2, "sweep_min_age": 0.5}
+FAST: dict[str, Any] = {"sweep_interval": 0.2, "sweep_min_age": 0.5}
 
 RunningApp = Callable[..., AbstractAsyncContextManager[httpx.AsyncClient]]
 
@@ -276,7 +276,7 @@ def running_app(database_url: str, broker: Broker) -> RunningApp:
     @asynccontextmanager
     async def run(
         wait_for_publisher: bool = True, **overrides: Any
-    ) -> AsyncIterator[httpx.AsyncClient]:
+    ) -> AsyncGenerator[httpx.AsyncClient]:
         base = Settings(
             database_url=database_url,
             amqp_url=broker.amqp_url,
