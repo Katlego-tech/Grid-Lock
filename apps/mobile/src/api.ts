@@ -1,12 +1,10 @@
-import type { Coordinates } from "@gridlock/contracts";
+import type { ReportCreateRequest as ContractRequest } from "@gridlock/contracts";
 
 /**
- * The body of `POST /api/reports` (reporter-app design §6.1). `coords` and `landmark` are always
- * present, `null` when the reporter gave none; `category_hint` is never sent. Declared here until
- * contracts generates it (§6.4).
+ * The body of `POST /api/reports` as this app sends it (reporter-app design §6.1), narrowed from
+ * the generated contract type: `coords` and `landmark` are always present, `null` when the
+ * reporter gave none, and `category_hint` is never sent.
  */
-export interface ReportCreateRequest {
-  description: string;
-  coords: Coordinates | null;
-  landmark: string | null;
-}
+export type ReportCreateRequest = Required<
+  Pick<ContractRequest, "description" | "coords" | "landmark">
+>;
