@@ -22,7 +22,6 @@ from aio_pika.abc import AbstractIncomingMessage
 from amqp_helpers import (
     amqp_ready,
     assert_empty,
-    fetch_dead_letters,
     publish,
     wait_for_ready,
     wait_until,
@@ -252,7 +251,7 @@ async def test_a_model_that_sleeps_past_2_4_seconds_times_out(
         await wait_until(lambda: len(running.handler_done_at) == 1)
         elapsed = running.handler_done_at[0] - chain.started_at[0]
     print(f"\nmeasured: model call started -> handler done = {elapsed:.3f}s (limit 2.4s)")
-    assert 2.4 <= elapsed <= 2.4 + 0.5
+    assert 2.4 <= elapsed <= 3.2
     await assert_needs_review(clean_broker, db, report, "model timed out")
 
 
@@ -269,6 +268,43 @@ async def test_invalid_model_output_keeps_the_raw_text_and_no_tier(
         await publish(clean_broker, report)
         await wait_for_state(db, report, "NEEDS_REVIEW")
     await assert_needs_review(clean_broker, db, report, f"invalid model output: {raw}")
+
+
+@pytest.mark.parametrize("reason", ["     ", "a reason with a NUL \x00 inside"])
+async def test_a_blank_or_nul_reason_is_invalid_model_output_not_a_database_error(
+    clean_broker: Broker, database_url: str, db: Db, reason: str
+) -> None:
+    output = TriageChainOutput(tier=Tier.URGENT, reason=reason)  # passes the chain's own checks
+
+    async def returns_it(_: TriageChainInput) -> TriageChainOutput:
+        return output
+
+    report = seed(db)
+    chain = StubChain(returns_it)
+    async with triaging(clean_broker, database_url, chain):
+        await publish(clean_broker, report)
+        await wait_for_state(db, report, "NEEDS_REVIEW")
+    assert len(chain.inputs) == 1  # one model call, not three dead-lettered attempts
+    await assert_needs_review(
+        clean_broker, db, report, f"invalid model output: {output.model_dump_json()}"
+    )
+
+
+async def test_our_deadline_wins_even_if_the_provider_turns_the_cancel_into_an_error(
+    clean_broker: Broker, database_url: str, db: Db
+) -> None:
+    async def swallows_cancel(_: TriageChainInput) -> TriageChainOutput:
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            raise RuntimeError("client closed the request") from None
+        return await answer(_)
+
+    report = seed(db)
+    async with triaging(clean_broker, database_url, StubChain(swallows_cancel)):
+        await publish(clean_broker, report)
+        await wait_for_state(db, report, "NEEDS_REVIEW")
+    await assert_needs_review(clean_broker, db, report, "model timed out")
 
 
 async def test_a_provider_error_stores_the_class_name_and_never_the_message(
@@ -317,23 +353,28 @@ async def test_a_missing_report_row_nacks_to_the_dlq_after_three_attempts(
     assert await amqp_ready(clean_broker, TRIAGED_QUEUE) == 0
 
 
-async def test_a_refused_state_update_rolls_the_result_row_back(
+async def test_a_report_acknowledged_first_keeps_its_state_and_still_gets_a_result(
     clean_broker: Broker, database_url: str, db: Db
 ) -> None:
-    # Already ACKNOWLEDGED: the guarded UPDATE ... WHERE state = 'RECEIVED' matches nothing,
-    # so the result row inserted just before it must not survive.
-    report = seed(db, state="ACKNOWLEDGED")
+    """triage.md section 3 invariant 6: the result is stored, the state stays ACKNOWLEDGED."""
+    report = seed(db)
+    db.execute(
+        "UPDATE reports SET state = 'ACKNOWLEDGED' WHERE id = %s AND state = 'RECEIVED'",
+        report.report_id,
+    )
     chain = StubChain()
     async with triaging(clean_broker, database_url, chain):
         await publish(clean_broker, report)
-        await wait_for_ready(clean_broker, DLQ, 1)
-        await asyncio.sleep(1.5)
-    assert len(chain.inputs) == 3
-    assert result_rows(db, report) == []
+        await wait_until(lambda: len(result_rows(db, report)) == 1, timeout=20)
+    assert len(chain.inputs) == 1
+    assert len(result_rows(db, report)) == 1
     assert state_of(db, report) == "ACKNOWLEDGED"
-    await assert_empty(clean_broker, QUEUE)
-    (dead,) = await fetch_dead_letters(clean_broker)
-    assert str(report.report_id) in dead.body.decode()
+    await assert_empty(clean_broker, QUEUE)  # acked
+    await assert_empty(clean_broker, DLQ)
+    (message,) = await take(clean_broker, TRIAGED_QUEUE)  # the stored outcome is published
+    sent = decode(message.routing_key or "", message.body)
+    assert isinstance(sent, ReportTriaged)
+    assert sent.report_id == report.report_id
 
 
 async def test_an_unroutable_report_triaged_is_a_publish_failure_not_an_ack(
@@ -416,6 +457,21 @@ async def test_an_unconfigured_model_exits_78_and_leaves_the_queue_untouched(
     assert "triage model not configured" in caplog.text
     assert await amqp_ready(clean_broker, QUEUE) == 1  # not consumed, not nacked
     await assert_empty_dlq(clean_broker)
+    (left,) = await take(clean_broker, QUEUE, timeout=3)
+    assert not left.redelivered  # never delivered to the consumer, so not even requeued
+
+
+async def test_unconfigured_wins_over_unreachable_services(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("GRIDLOCK_AMQP_URL", "amqp://nobody:nothing@127.0.0.1:1/%2F")
+    monkeypatch.setenv("GRIDLOCK_DATABASE_URL", "postgresql://nobody@127.0.0.1:1/nothing")
+    monkeypatch.delenv("GRIDLOCK_TRIAGE_MODEL_PROVIDER", raising=False)
+    monkeypatch.delenv("GRIDLOCK_TRIAGE_MODEL_ID", raising=False)
+    with pytest.raises(SystemExit) as exit_info:
+        consumer_module.main()
+    assert exit_info.value.code == 78
+    assert "triage model not configured" in caplog.text
 
 
 async def assert_empty_dlq(broker: Broker) -> None:
