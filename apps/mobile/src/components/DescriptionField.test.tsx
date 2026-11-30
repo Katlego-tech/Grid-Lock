@@ -8,7 +8,7 @@ describe("DescriptionField", () => {
     const { getByText, getByPlaceholderText } = await render(
       <DescriptionField value="" onChangeText={() => {}} />,
     );
-    getByText("Describe it");
+    getByText("Describe it", { includeHiddenElements: true });
     getByPlaceholderText(PLACEHOLDER);
     getByText("0 / 2000");
   });
@@ -37,5 +37,15 @@ describe("DescriptionField", () => {
       <DescriptionField value="x" onChangeText={() => {}} editable={false} />,
     );
     expect(getByPlaceholderText(PLACEHOLDER).props.editable).toBe(false);
+  });
+
+  it("is read once: the input carries the label and the visual label is hidden", async () => {
+    const { getByText, getAllByLabelText } = await render(
+      <DescriptionField value="" onChangeText={() => {}} />,
+    );
+    expect(getAllByLabelText("Describe it")).toHaveLength(1);
+    expect(
+      getByText("Describe it", { includeHiddenElements: true }).props.accessibilityElementsHidden,
+    ).toBe(true);
   });
 });

@@ -33,7 +33,7 @@ describe("ComposeScreen", () => {
   it("frame A: heading, field, chooser, a disabled Send, and no permission request", async () => {
     const { getByText, getByRole } = await render(<ComposeScreen {...props()} />);
     getByText("What's happening?");
-    getByText("Describe it");
+    getByText("Describe it", { includeHiddenElements: true });
     getByText("Where is it?");
     getByText("You can send without a location.");
     getByRole("button", { name: "Send report", disabled: true });
@@ -80,7 +80,7 @@ describe("ComposeScreen", () => {
       <ComposeScreen {...props({ description: "Kept text", rejected: true })} />,
     );
     getByText("Not sent");
-    getByText("Describe it");
+    getByText("Describe it", { includeHiddenElements: true });
     getByText("9 / 2000");
     getByRole("button", { name: "Send report" });
     expect(queryByText("What's happening?")).toBeNull();

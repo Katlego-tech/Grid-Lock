@@ -7,7 +7,12 @@ import { tokens } from "../theme/tokens";
 /** `.hatch`: -45deg ink / barrier-yellow stripes, 10px each, 10px tall. */
 function Hatch() {
   return (
-    <Svg width="100%" height={10} accessibilityElementsHidden>
+    <Svg
+      width="100%"
+      height={10}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
       <Defs>
         <Pattern
           id="hatch"

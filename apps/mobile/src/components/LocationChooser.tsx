@@ -13,11 +13,21 @@ interface Props {
   landmark: string;
   onLandmarkChange: (text: string) => void;
   /** Reports the Draft's `choice` and `fix` whenever either changes. */
+  /** A report is being sent: the options and the field are disabled. Not a location transition. */
+  locked?: boolean;
+  /** The landmark field took focus (so the screen can scroll it into view). */
+  onLandmarkFocus?: () => void;
   onChange: (location: { choice: LocationChoice; fix: Fix | null }) => void;
 }
 
 /** "Where is it?" (reporter-app section 4.2, frames A-D). Owns useLocation. */
-export function LocationChooser({ landmark, onLandmarkChange, onChange }: Props) {
+export function LocationChooser({
+  landmark,
+  onLandmarkChange,
+  onChange,
+  locked = false,
+  onLandmarkFocus,
+}: Props) {
   const { state, fix, choose } = useLocation();
   const choice = choiceOf(state);
 
@@ -40,7 +50,10 @@ export function LocationChooser({ landmark, onLandmarkChange, onChange }: Props)
           title="I'm there now"
           subtitle="Send my phone's location"
           selected={here}
-          onPress={() => choose("HERE")}
+          disabled={locked}
+          onPress={() => {
+            if (!locked) choose("HERE");
+          }}
         >
           <LocationStatus state={state} />
           {named ? (
@@ -48,6 +61,8 @@ export function LocationChooser({ landmark, onLandmarkChange, onChange }: Props)
               value={landmark}
               onChangeText={onLandmarkChange}
               autoFocus={state === "Denied"}
+              editable={!locked}
+              onFocus={onLandmarkFocus}
             />
           ) : null}
         </LocationOption>
@@ -55,11 +70,18 @@ export function LocationChooser({ landmark, onLandmarkChange, onChange }: Props)
           title="Somewhere else"
           subtitle="I'll name the street or place"
           selected={choice === "ELSEWHERE"}
-          disabled={state === "Asking" || state === "Locating"}
-          onPress={() => choose("ELSEWHERE")}
+          disabled={locked || state === "Asking" || state === "Locating"}
+          onPress={() => {
+            if (!locked) choose("ELSEWHERE");
+          }}
         >
           {state === "Elsewhere" ? (
-            <LandmarkField value={landmark} onChangeText={onLandmarkChange} />
+            <LandmarkField
+              value={landmark}
+              onChangeText={onLandmarkChange}
+              editable={!locked}
+              onFocus={onLandmarkFocus}
+            />
           ) : null}
         </LocationOption>
       </View>

@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import type { ScrollView } from "react-native";
 import type { Fix, LocationChoice } from "../request";
 import { StyleSheet, Text } from "react-native";
 import { fonts } from "../theme/fonts";
@@ -33,8 +35,12 @@ export function ComposeScreen({
   rejected = false,
 }: Props) {
   const blank = description.trim() === "";
+  const scrollRef = useRef<ScrollView>(null);
   return (
-    <Screen foot={<SendButton disabled={blank} sending={sending} onPress={onSend} />}>
+    <Screen
+      scrollRef={scrollRef}
+      foot={<SendButton disabled={blank} sending={sending} onPress={onSend} />}
+    >
       {rejected ? (
         <RejectedBanner />
       ) : (
@@ -52,6 +58,8 @@ export function ComposeScreen({
           landmark={landmark}
           onLandmarkChange={onLandmarkChange}
           onChange={onLocationChange}
+          locked={sending}
+          onLandmarkFocus={() => scrollRef.current?.scrollToEnd({ animated: true })}
         />
       )}
     </Screen>

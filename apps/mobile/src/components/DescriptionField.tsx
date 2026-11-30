@@ -17,7 +17,9 @@ export function DescriptionField({ value, onChangeText, editable = true }: Props
   const [focused, setFocused] = useState(false);
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>Describe it</Text>
+      <Text accessibilityElementsHidden importantForAccessibility="no" style={styles.label}>
+        Describe it
+      </Text>
       <View>
         <TextInput
           style={[styles.textarea, focused && styles.textareaFocused]}

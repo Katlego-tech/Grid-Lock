@@ -1,6 +1,6 @@
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-native";
 import { fonts } from "../theme/fonts";
 import { tokens } from "../theme/tokens";
 
@@ -20,6 +20,7 @@ export function ReferenceId({ id }: { id: string }) {
       return; // stays Copy: nothing was copied
     }
     setCopied(true);
+    AccessibilityInfo.announceForAccessibility("Copied");
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(false), COPIED_MS);
   };
@@ -31,8 +32,15 @@ export function ReferenceId({ id }: { id: string }) {
         <Text selectable style={styles.code}>
           {id}
         </Text>
-        <Pressable accessibilityRole="button" onPress={() => void copy()} style={styles.button}>
-          <Text style={styles.buttonText}>{copied ? "Copied" : "Copy"}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Copy reference"
+          onPress={() => void copy()}
+          style={styles.button}
+        >
+          <Text accessibilityLiveRegion="polite" style={styles.buttonText}>
+            {copied ? "Copied" : "Copy"}
+          </Text>
         </Pressable>
       </View>
     </View>

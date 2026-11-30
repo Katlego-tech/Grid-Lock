@@ -19,4 +19,23 @@ describe("EmergencyLine", () => {
     const style = Object.assign({}, ...[getByRole("button").props.style].flat(Infinity));
     expect(style.minHeight).toBeGreaterThanOrEqual(tokens.hit);
   });
+
+  it("wraps at large font scales instead of squeezing the question", async () => {
+    const { getByTestId, getByText } = await render(<EmergencyLine />);
+    const flat = (n: { props: { style?: unknown } }) =>
+      Object.assign({}, ...[n.props.style].flat(Infinity));
+    expect(flat(getByTestId("emergency-line")).flexWrap).toBe("wrap");
+    const question = flat(getByText("In danger right now?"));
+    expect(question.flexShrink).toBe(1);
+    expect(question.flexGrow).toBe(1);
+  });
+
+  it("logs a failed call instead of leaving it unhandled", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.spyOn(Linking, "openURL").mockRejectedValue(new Error("no dialler"));
+    const { getByRole } = await render(<EmergencyLine />);
+    await fireEvent.press(getByRole("button", { name: "Call SAPS 10111" }));
+    await Promise.resolve();
+    expect(error).toHaveBeenCalled();
+  });
 });

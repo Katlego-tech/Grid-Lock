@@ -1,5 +1,12 @@
-import type { ReactNode } from "react";
-import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tokens } from "../theme/tokens";
 import { AppBar } from "./AppBar";
@@ -9,23 +16,42 @@ interface Props {
   children: ReactNode;
   /** The action pinned at the bottom. */
   foot: ReactNode;
+  /** Lets a screen scroll a field into view. */
+  scrollRef?: RefObject<ScrollView | null>;
 }
 
 /** The frame every screen shares: bar, emergency line, scrolling body, pinned foot (design 6.3). */
-export function Screen({ children, foot }: Props) {
+export function Screen({ children, foot, scrollRef }: Props) {
   const { bottom } = useSafeAreaInsets();
+  const [keyboard, setKeyboard] = useState(false);
+
+  useEffect(() => {
+    const shown = Keyboard.addListener("keyboardDidShow", () => setKeyboard(true));
+    const hidden = Keyboard.addListener("keyboardDidHide", () => setKeyboard(false));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+
   return (
-    <KeyboardAvoidingView behavior="padding" style={styles.root}>
+    // Android resizes the window itself (app.json softwareKeyboardLayoutMode), so only iOS pads.
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      style={styles.root}
+    >
       <AppBar />
       <EmergencyLine />
       <ScrollView
+        ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={styles.body}
         keyboardShouldPersistTaps="handled"
       >
         {children}
       </ScrollView>
-      <View style={[styles.foot, { paddingBottom: 16 + bottom }]}>{foot}</View>
+      {/* The bottom inset is the home-indicator gap; the keyboard already covers it. */}
+      <View style={[styles.foot, { paddingBottom: 16 + (keyboard ? 0 : bottom) }]}>{foot}</View>
     </KeyboardAvoidingView>
   );
 }

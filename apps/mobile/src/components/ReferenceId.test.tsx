@@ -1,4 +1,5 @@
 import * as Clipboard from "expo-clipboard";
+import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { ReferenceId } from "./ReferenceId";
 
@@ -22,7 +23,7 @@ describe("ReferenceId", () => {
   it("Copy copies the id and reads Copied for 2 s", async () => {
     jest.useFakeTimers();
     const { getByRole, getByText, queryByText } = await render(<ReferenceId id={ID} />);
-    await fireEvent.press(getByRole("button", { name: "Copy" }));
+    await fireEvent.press(getByRole("button", { name: "Copy reference" }));
     expect(Clipboard.setStringAsync).toHaveBeenCalledWith(ID);
     getByText("Copied");
     expect(queryByText("Copy")).toBeNull();
@@ -39,7 +40,13 @@ describe("ReferenceId", () => {
   it("stays Copy when the clipboard fails", async () => {
     jest.mocked(Clipboard.setStringAsync).mockRejectedValue(new Error("no"));
     const { getByRole, getByText } = await render(<ReferenceId id={ID} />);
-    await fireEvent.press(getByRole("button", { name: "Copy" }));
+    await fireEvent.press(getByRole("button", { name: "Copy reference" }));
     getByText("Copy");
+  });
+
+  it("announces Copied", async () => {
+    const { getByRole } = await render(<ReferenceId id={ID} />);
+    await fireEvent.press(getByRole("button", { name: "Copy reference" }));
+    expect(jest.mocked(AccessibilityInfo.announceForAccessibility)).toHaveBeenCalledWith("Copied");
   });
 });

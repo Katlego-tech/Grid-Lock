@@ -5,12 +5,16 @@ import { tokens } from "../theme/tokens";
 /** On every screen, directly under the bar (reporter-app design 6.2, reporter-app.html `.sos`). */
 export function EmergencyLine() {
   return (
-    <View style={styles.sos}>
+    <View testID="emergency-line" style={styles.sos}>
       <Text style={styles.question}>In danger right now?</Text>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Call SAPS 10111"
-        onPress={() => void Linking.openURL("tel:10111")}
+        onPress={() => {
+          Linking.openURL("tel:10111").catch((error: unknown) =>
+            console.error("GridLock: could not open the dialler", error),
+          );
+        }}
         style={styles.button}
       >
         <Text style={styles.label}>
@@ -27,6 +31,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    // Wrap so the button drops under the question at large font scales.
+    flexWrap: "wrap",
     gap: 12,
     backgroundColor: tokens.surface,
     borderBottomWidth: 1,
@@ -36,6 +42,7 @@ const styles = StyleSheet.create({
     paddingRight: 12,
   },
   question: {
+    flexGrow: 1,
     flexShrink: 1,
     fontFamily: fonts.body.regular,
     fontSize: tokens.textSm,

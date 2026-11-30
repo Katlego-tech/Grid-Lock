@@ -1,5 +1,5 @@
 import * as Location from "expo-location";
-import { AppState, Linking } from "react-native";
+import { AccessibilityInfo, AppState, Linking } from "react-native";
 import { fireEvent, render } from "@testing-library/react-native";
 import type { SubmissionState } from "../submission";
 import { useSubmission } from "../useSubmission";
@@ -45,6 +45,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(AppState, "addEventListener").mockReturnValue({ remove: jest.fn() });
   open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+  jest.mocked(AccessibilityInfo.announceForAccessibility).mockClear();
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -137,14 +138,96 @@ describe("ReportFlow", () => {
   });
 
   it.each(["Saved", "Sending"] as const)(
-    "%s: the button reads Sending… and is disabled",
+    "%s after a send from compose: the form stays, the button reads Sending… and is disabled",
     async (status) => {
+      setup({ status: "Composing", draftText: TEXT });
+      const view = await render(<ReportFlow />);
+      await fireEvent.press(view.getByRole("button", { name: "Send report" }));
       setup({ status, pending });
-      const { getByRole, getByText } = await render(<ReportFlow />);
-      getByRole("button", { name: "Sending…", disabled: true });
-      getByText(`${TEXT.length} / 2000`);
+      await view.rerender(<ReportFlow />);
+      view.getByText("What's happening?");
+      view.getByRole("button", { name: "Sending…", disabled: true });
+      view.getByText(`${TEXT.length} / 2000`);
     },
   );
+
+  it("a queued report going through Sending stays on frame E with Try now disabled", async () => {
+    setup({ status: "QueuedOffline", pending });
+    const view = await render(<ReportFlow />);
+    view.getByText("Not sent yet");
+    setup({ status: "Sending", pending });
+    await view.rerender(<ReportFlow />);
+    view.getByText("Not sent yet");
+    expect(view.queryByText("What's happening?")).toBeNull();
+    view.getByRole("button", { name: "Sending…", disabled: true });
+  });
+
+  it("the launch attempt on a stored pending shows E throughout", async () => {
+    setup({ status: "Sending", pending });
+    const view = await render(<ReportFlow />);
+    view.getByText("Not sent yet");
+    expect(view.queryByText("What's happening?")).toBeNull();
+    view.getByRole("button", { name: "Sending…", disabled: true });
+  });
+
+  it("the G resubmit keeps the G banner while sending", async () => {
+    setup({ status: "Rejected", draftText: TEXT });
+    const view = await render(<ReportFlow />);
+    await fireEvent.press(view.getByRole("button", { name: "Send report" }));
+    setup({ status: "Sending", pending });
+    await view.rerender(<ReportFlow />);
+    view.getByText("Not sent");
+    expect(view.queryByText("What's happening?")).toBeNull();
+    expect(view.queryByText("Where is it?")).toBeNull();
+    view.getByRole("button", { name: "Sending…", disabled: true });
+  });
+
+  it("the origin is forgotten once the send ends", async () => {
+    setup({ status: "Composing", draftText: TEXT });
+    const view = await render(<ReportFlow />);
+    await fireEvent.press(view.getByRole("button", { name: "Send report" }));
+    setup({ status: "Sending", pending });
+    await view.rerender(<ReportFlow />);
+    setup({ status: "QueuedOffline", pending });
+    await view.rerender(<ReportFlow />);
+    setup({ status: "Sending", pending });
+    await view.rerender(<ReportFlow />);
+    view.getByText("Not sent yet");
+  });
+
+  it("locks the location chooser while sending: no permission request", async () => {
+    setup({ status: "Composing", draftText: TEXT });
+    const view = await render(<ReportFlow />);
+    await fireEvent.press(view.getByRole("button", { name: "Send report" }));
+    setup({ status: "Sending", pending });
+    await view.rerender(<ReportFlow />);
+    await fireEvent.press(view.getByText("I'm there now"));
+    expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
+    expect(view.getByRole("radio", { name: /I'm there now/, disabled: true })).toBeTruthy();
+    expect(view.getByPlaceholderText(DESCRIPTION_PLACEHOLDER).props.editable).toBe(false);
+  });
+
+  it("logs a failed send instead of leaving it unhandled", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const { api } = setup({ status: "Composing", draftText: TEXT });
+    api.send.mockRejectedValue(new Error("no base url"));
+    const { getByRole } = await render(<ReportFlow />);
+    await fireEvent.press(getByRole("button", { name: "Send report" }));
+    await Promise.resolve();
+    expect(error).toHaveBeenCalled();
+  });
+
+  it("announces E, F and G when they appear", async () => {
+    const announce = jest.mocked(AccessibilityInfo.announceForAccessibility);
+    setup({ status: "QueuedOffline", pending });
+    await render(<ReportFlow />);
+    expect(announce).toHaveBeenCalledWith("Not sent yet. Your phone has no signal.");
+    setup({ status: "Rejected", draftText: TEXT });
+    await render(<ReportFlow />);
+    expect(announce).toHaveBeenCalledWith(
+      "Not sent. GridLock couldn't accept this report as it is.",
+    );
+  });
 
   it("frame E: queued offline, Try now retries, and the emergency line works", async () => {
     const { api } = setup({ status: "QueuedOffline", pending });
@@ -155,6 +238,17 @@ describe("ReportFlow", () => {
     await callSaps(view);
     await fireEvent.press(view.getByRole("button", { name: "Try now" }));
     expect(api.tryNow).toHaveBeenCalledTimes(1);
+  });
+
+  it("frame F is announced", async () => {
+    setup({
+      status: "Accepted",
+      receipt: { report_id: "id", received_at: pending.savedAt, description: TEXT },
+    });
+    await render(<ReportFlow />);
+    expect(jest.mocked(AccessibilityInfo.announceForAccessibility)).toHaveBeenCalledWith(
+      "Report received. Neighbourhood responders can see it now.",
+    );
   });
 
   it("frame F: received, with the reference id; Send another report returns to compose", async () => {

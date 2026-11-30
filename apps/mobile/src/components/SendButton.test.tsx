@@ -34,4 +34,9 @@ describe("SendButton", () => {
     const { getByRole } = await render(<SendButton label="Try now" ghost onPress={() => {}} />);
     getByRole("button", { name: "Try now" });
   });
+
+  it("announces its text politely", async () => {
+    const { getByText } = await render(<SendButton sending onPress={() => {}} />);
+    expect(getByText("Sending…").props.accessibilityLiveRegion).toBe("polite");
+  });
 });

@@ -10,10 +10,13 @@ interface Props {
   value: string;
   onChangeText: (text: string) => void;
   autoFocus?: boolean;
+  /** False while a report is being sent. */
+  editable?: boolean;
+  onFocus?: () => void;
 }
 
 /** The inline place-name field (reporter-app.html `.input`). */
-export function LandmarkField({ value, onChangeText, autoFocus }: Props) {
+export function LandmarkField({ value, onChangeText, autoFocus, editable = true, onFocus }: Props) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={styles.wrap}>
@@ -26,7 +29,11 @@ export function LandmarkField({ value, onChangeText, autoFocus }: Props) {
         accessibilityLabel={LANDMARK_PLACEHOLDER}
         maxLength={LANDMARK_MAX_LENGTH}
         autoFocus={autoFocus}
-        onFocus={() => setFocused(true)}
+        editable={editable}
+        onFocus={() => {
+          setFocused(true);
+          onFocus?.();
+        }}
         onBlur={() => setFocused(false)}
       />
       {focused ? <View pointerEvents="none" style={styles.ring} /> : null}

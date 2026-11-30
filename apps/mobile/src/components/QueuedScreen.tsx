@@ -1,5 +1,6 @@
 import type { PendingSubmission } from "../submission";
 import { formatClock } from "../time";
+import { useAnnounce } from "../useAnnounce";
 import { Hint, Muted, Panel, PanelHeading, PanelText, Quote, Time } from "./Panel";
 import { Screen } from "./Screen";
 import { SendButton } from "./SendButton";
@@ -14,12 +15,16 @@ function locationLine({ coords, landmark }: PendingSubmission["request"]): strin
 export function QueuedScreen({
   pending,
   onTryNow,
+  sending = false,
 }: {
   pending: PendingSubmission;
   onTryNow: () => void;
+  /** A retry is running: Try now reads Sending… and is disabled. */
+  sending?: boolean;
 }) {
+  useAnnounce("Not sent yet. Your phone has no signal.");
   return (
-    <Screen foot={<SendButton ghost label="Try now" onPress={onTryNow} />}>
+    <Screen foot={<SendButton ghost label="Try now" sending={sending} onPress={onTryNow} />}>
       <Panel rule="hatch">
         <PanelHeading>Not sent yet</PanelHeading>
         <PanelText>

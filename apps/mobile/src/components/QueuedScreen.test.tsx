@@ -53,4 +53,12 @@ describe("QueuedScreen (frame E)", () => {
     await fireEvent.press(getByRole("button", { name: "Try now" }));
     expect(onTryNow).toHaveBeenCalledTimes(1);
   });
+
+  it("while sending, Try now reads Sending… and is disabled", async () => {
+    const { getByRole, getByText } = await render(
+      <QueuedScreen pending={pending()} onTryNow={() => {}} sending />,
+    );
+    getByText("Not sent yet");
+    getByRole("button", { name: "Sending…", disabled: true });
+  });
 });

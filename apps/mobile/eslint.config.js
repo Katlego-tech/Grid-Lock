@@ -5,7 +5,7 @@ const globals = require("globals");
 const tseslint = require("typescript-eslint");
 
 module.exports = tseslint.config(
-  { ignores: ["dist", ".expo", "node_modules"] },
+  { ignores: ["dist", ".expo", "node_modules", "android", "ios"] },
   {
     files: ["**/*.{ts,tsx,js}"],
     extends: [

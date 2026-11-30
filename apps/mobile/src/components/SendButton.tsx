@@ -23,7 +23,10 @@ export function SendButton({ onPress, label = "Send report", disabled, sending, 
       onPress={onPress}
       style={[styles.send, ghost && styles.ghost, off && styles.off]}
     >
-      <Text style={[styles.text, ghost && styles.ghostText, off && styles.offText]}>
+      <Text
+        accessibilityLiveRegion="polite"
+        style={[styles.text, ghost && styles.ghostText, off && styles.offText]}
+      >
         {sending ? "Sending…" : label}
       </Text>
     </Pressable>
