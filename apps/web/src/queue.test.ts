@@ -17,6 +17,7 @@ import {
   reviewAckTarget,
   reviewHeadline,
   stripLabel,
+  stripSubline,
 } from "./queue";
 
 function at<T>(xs: readonly T[], index: number): T {
@@ -545,5 +546,24 @@ describe("stripLabel", () => {
     [7, "7 need review"],
   ])("labels %i as %s", (n, expected) => {
     expect(stripLabel(n)).toBe(expected);
+  });
+});
+
+describe("stripSubline", () => {
+  const now = new Date(2026, 10, 30, 21, 48, 30);
+  const at = (hours: number, minutes: number) => ({
+    received_at: new Date(2026, 10, 30, hours, minutes, 0).toISOString(),
+  });
+
+  it("says how old the oldest unranked report is", () => {
+    expect(stripSubline([at(21, 41), at(21, 48)], now)).toBe("Not ranked · oldest 7 min");
+  });
+
+  it("takes the oldest wherever it sits in the list", () => {
+    expect(stripSubline([at(21, 48), at(21, 41)], now)).toBe("Not ranked · oldest 7 min");
+  });
+
+  it("has no sub-line when nothing needs review", () => {
+    expect(stripSubline([], now)).toBeNull();
   });
 });

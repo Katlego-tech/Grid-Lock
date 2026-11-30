@@ -236,3 +236,10 @@ export function stripLabel(n: number): string {
   if (n === 0) return "Nothing needs review";
   return n === 1 ? "1 needs review" : `${n} need review`;
 }
+
+/** The strip's sub-line (section 6.3, "Strip"); none when nothing needs review. */
+export function stripSubline(items: readonly Pick<QueueItem, "received_at">[], now: Date) {
+  if (items.length === 0) return null;
+  const oldest = Math.min(...items.map((item) => instant(item.received_at)));
+  return `Not ranked · oldest ${formatAge(now.getTime() - oldest)}`;
+}

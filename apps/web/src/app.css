@@ -77,7 +77,6 @@
 
 /* The yellow-and-black bar that marks Needs review as unranked. */
 .hatch {
-  height: 10px;
   background: repeating-linear-gradient(
     -45deg,
     var(--gl-unranked-a) 0 10px,
@@ -93,6 +92,11 @@
   gap: 10px;
   font-size: 14px;
   color: var(--color-bar-muted);
+}
+
+.live.compact {
+  font-size: 13px;
+  gap: 8px;
 }
 
 .live .dot {

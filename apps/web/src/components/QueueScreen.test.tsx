@@ -995,3 +995,262 @@ describe("a tier that appears in two runs", () => {
     errors.mockRestore();
   });
 });
+
+// ---- 375 px: frames B, E and F ----------------------------------------------------------------
+
+/** Stands in for window.matchMedia: `matches` is the answer to "is the viewport desk width?". */
+function stubViewport(desk: boolean) {
+  const listeners = new Set<() => void>();
+  const list = {
+    matches: desk,
+    addEventListener: (_type: string, listener: () => void) => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_type: string, listener: () => void) => {
+      listeners.delete(listener);
+    },
+  };
+  vi.stubGlobal("matchMedia", () => list as unknown as MediaQueryList);
+  return {
+    resize(next: boolean) {
+      list.matches = next;
+      act(() => listeners.forEach((listener) => listener()));
+    },
+  };
+}
+
+async function mountFrameB() {
+  stubViewport(false);
+  world = freshWorld(frameAActive(), frameAReview());
+  return mountAt(at(21, 48, 27), 3);
+}
+
+function strip(name: string): HTMLElement {
+  return screen.getByRole("complementary", { name });
+}
+
+function before(first: HTMLElement, second: HTMLElement): boolean {
+  return Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+}
+
+describe("frame B: the populated 375 px screen", () => {
+  it("shows only the mark and a compact live indicator in the bar", async () => {
+    const { container } = await mountFrameB();
+    expect(screen.getByRole("banner")).toHaveTextContent("GridLock");
+    expect(barText(container)).toBe("Live 21:48");
+    // The title stays for screen readers and names <main>, but nothing shows it.
+    const title = screen.getByRole("heading", { level: 1, name: "Responder queue" });
+    expect(title).toHaveClass("sr-only");
+    expect(screen.getByRole("main", { name: "Responder queue" })).toBeInTheDocument();
+    expect(tally()).toEqual([]);
+  });
+
+  it("puts the Needs-review strip above the bands, closed, with its count and oldest age", async () => {
+    await mountFrameB();
+    const aside = strip("2 need review");
+    expect(within(aside).getByText("Not ranked · oldest 7 min")).toBeInTheDocument();
+    const toggle = within(aside).getByRole("button", { name: "Show" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Couldn't rank: the triage model timed out")).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^Needs review/ })).toBeNull();
+    expect(screen.queryByText(/^Not ranked\. GridLock/)).toBeNull();
+    expect(before(aside, screen.getByRole("region", { name: "Critical dispatch" }))).toBe(true);
+  });
+
+  it("shows horizontal tier headers with the card count, and the same cards", async () => {
+    await mountFrameB();
+    expect(
+      bands().map((band) => within(band).getByRole("heading", { level: 2 }).textContent),
+    ).toEqual(["Critical dispatch2", "Urgent2", "Advisory1", "Monitor1"]);
+    // A header laid out in a row, not the desk's vertical spine.
+    for (const band of bands()) {
+      const header = within(band).getByRole("heading", { level: 2 });
+      expect(header).toHaveClass("justify-between");
+      expect(header).not.toHaveClass("flex-col");
+    }
+    const gate = card(GATE);
+    expect(within(gate).getByText("3 reports")).toBeInTheDocument();
+    expect(within(gate).getByText("6 min")).toBeInTheDocument();
+    expect(within(gate).getByText("21:42")).toBeInTheDocument();
+    const back = card(BACK_DOOR);
+    expect(within(back).getByText("Location unknown")).toHaveClass("italic");
+  });
+
+  it("drops the grid cell from the location on a narrow screen", async () => {
+    await mountFrameB();
+    const gate = card(GATE);
+    expect(within(gate).getByText("Phone GPS")).toBeInTheDocument();
+    expect(gate.querySelector("code")).toBeNull();
+    const roof = card(ROOF);
+    expect(within(roof).getByText("Matched a landmark")).toBeInTheDocument();
+    expect(roof.querySelector("code")).toBeNull();
+  });
+
+  it("sets the expander above a full-width acknowledge, and every action full width", async () => {
+    await mountFrameB();
+    const gate = card(GATE);
+    const expander = within(gate).getByRole("button", { name: "▸ Show the 3 reports" });
+    const ack = within(gate).getByRole("button", { name: "Acknowledge all 3" });
+    expect(before(expander, ack)).toBe(true);
+    expect(ack).toHaveAttribute("data-variant", "primary");
+    const acks = within(screen.getByRole("main"))
+      .getAllByRole("button")
+      .filter((button) => button.textContent?.startsWith("Acknowledge"));
+    expect(acks).toHaveLength(6);
+    expect(acks.filter((button) => !button.className.split(" ").includes("w-full"))).toEqual([]);
+  });
+
+  it("gives every button and link a 44 px minimum height, the strip's button a width too", async () => {
+    await mountFrameB();
+    await press(screen.getByRole("button", { name: "▸ Show the 3 reports" }));
+    await press(within(strip("2 need review")).getByRole("button", { name: "Show" }));
+    const skip = screen.getByRole("link", { name: "Skip to the queue" });
+    // Hidden until focused; it reaches 44 px when it is shown.
+    expect(skip).toHaveClass("focus:min-h-hit");
+    const targets = [
+      ...screen.getAllByRole("button"),
+      screen.getByRole("link", { name: "GridLock" }),
+    ];
+    expect(targets.length).toBeGreaterThan(10);
+    expect(targets.filter((target) => !minHeightOk(target))).toEqual([]);
+    expect(within(strip("2 need review")).getByRole("button", { name: "Hide" })).toHaveClass(
+      "min-w-hit",
+    );
+  });
+});
+
+describe("frame E: Needs review shown at 375 px", () => {
+  it("opens the two items under the strip, above the bands, and the button says Hide", async () => {
+    await mountFrameB();
+    const aside = strip("2 need review");
+    await press(within(aside).getByRole("button", { name: "Show" }));
+    const toggle = within(aside).getByRole("button", { name: "Hide" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    const items = within(aside).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    const [timedOut, waiting] = items as [HTMLElement, HTMLElement];
+    expect(within(timedOut).getByText("Couldn't rank: the triage model timed out")).toBeVisible();
+    expect(within(timedOut).getByText("7 min")).toBeInTheDocument();
+    expect(
+      within(timedOut).getByText("please send someone the old man at no 9 is shouting for help")
+        .tagName,
+    ).toBe("Q");
+    expect(within(timedOut).getByText("Location unknown")).toHaveClass("italic");
+    expect(within(waiting).getByText("Waiting for triage")).toBeInTheDocument();
+    expect(within(waiting).getByText("20 s")).toBeInTheDocument();
+    expect(within(waiting).getByText("Location not checked yet")).toHaveClass("italic");
+    for (const item of items) {
+      const ack = within(item).getByRole("button", { name: "Acknowledge" });
+      expect(ack).toHaveClass("w-full");
+      expect(ack).toHaveAttribute("data-variant", "outline");
+    }
+    expect(before(timedOut, screen.getByRole("region", { name: "Critical dispatch" }))).toBe(true);
+    // The desk header and its sub-line stay out of the narrow layout.
+    expect(screen.queryByText(/^Not ranked\. GridLock/)).toBeNull();
+  });
+
+  it("stays open across polls and closes again on Hide", async () => {
+    await mountFrameB();
+    const aside = strip("2 need review");
+    await press(within(aside).getByRole("button", { name: "Show" }));
+    await advance(4000);
+    expect(within(aside).getAllByRole("listitem")).toHaveLength(2);
+    await press(within(aside).getByRole("button", { name: "Hide" }));
+    expect(within(aside).queryByRole("listitem")).toBeNull();
+    expect(within(aside).getByRole("button", { name: "Show" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  it("acknowledges an item by report and updates the strip", async () => {
+    await mountFrameB();
+    const aside = strip("2 need review");
+    await press(within(aside).getByRole("button", { name: "Show" }));
+    const [first] = within(aside).getAllByRole("listitem");
+    await press(within(first as HTMLElement).getByRole("button", { name: "Acknowledge" }));
+    expect(posts()).toHaveLength(1);
+    expect(strip("1 needs review")).toBeInTheDocument();
+  });
+
+  it("reads `1 needs review` for a single item", async () => {
+    stubViewport(false);
+    world = freshWorld(frameAActive(), frameAReview().slice(0, 1));
+    await mountAt(at(21, 48, 27), 3);
+    expect(
+      within(strip("1 needs review")).getByText("Not ranked · oldest 7 min"),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("frame F: the empty 375 px screen", () => {
+  it("says nothing needs review, with no button and no sub-line, above the empty-queue copy", async () => {
+    stubViewport(false);
+    world = freshWorld([], []);
+    const { container } = await mountAt(at(4, 12, 31), 2);
+    expect(barText(container)).toBe("Live 04:12");
+    const aside = strip("Nothing needs review");
+    expect(within(aside).queryByRole("button")).toBeNull();
+    expect(within(aside).queryByText(/^Not ranked/)).toBeNull();
+    expect(screen.getByRole("heading", { level: 2, name: "No open reports" })).toBeVisible();
+    expect(
+      screen.getByText(
+        "New reports appear here, ranked by tier, within 5 seconds of being sent. Reports you acknowledge leave this list.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(/^Last checked/).textContent).toBe("Last checked 04:12:31");
+    expect(before(aside, screen.getByRole("heading", { name: "No open reports" }))).toBe(true);
+  });
+
+  it("drops the button when the last item goes while the strip is open", async () => {
+    stubViewport(false);
+    world = freshWorld([], frameAReview().slice(0, 1));
+    await mountAt(at(21, 48, 27), 3);
+    const aside = strip("1 needs review");
+    await press(within(aside).getByRole("button", { name: "Show" }));
+    await press(within(aside).getByRole("button", { name: "Acknowledge" }));
+    const empty = strip("Nothing needs review");
+    expect(within(empty).queryByRole("button")).toBeNull();
+    expect(within(empty).queryByRole("listitem")).toBeNull();
+  });
+});
+
+describe("375 px when the connection is lost", () => {
+  it("shows the notice, with the compact Offline bar, above the strip", async () => {
+    stubViewport(false);
+    world = freshWorld(frameAActive(), frameAReview());
+    vi.setSystemTime(at(21, 48, 12));
+    const { container } = render(<QueueScreen />);
+    await advance(0);
+    world.poll = "reject";
+    await advance(41_000);
+    expect(barText(container)).toBe("Offline 21:48");
+    const notice = screen.getByRole("status");
+    expect(before(notice, strip("2 need review"))).toBe(true);
+  });
+});
+
+describe("crossing the 1024 px breakpoint", () => {
+  it("swaps the whole layout when the viewport changes, without a reload", async () => {
+    const viewport = stubViewport(false);
+    world = freshWorld(frameAActive(), frameAReview());
+    const { container } = await mountAt(at(21, 48, 27), 3);
+    expect(tally()).toEqual([]);
+    expect(strip("2 need review")).toBeInTheDocument();
+
+    viewport.resize(true);
+    expect(tally()).toEqual(["CRIT2", "URG2", "ADV1", "MON1"]);
+    expect(barText(container)).toBe("Live · updated 3 s ago 21:48");
+    expect(screen.getByRole("heading", { level: 1, name: "Responder queue" })).not.toHaveClass(
+      "sr-only",
+    );
+    expect(reviewPanel(2)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show" })).toBeNull();
+    expect(within(card(GATE)).getByText("Phone GPS ·")).toBeInTheDocument();
+
+    viewport.resize(false);
+    expect(tally()).toEqual([]);
+    expect(strip("2 need review")).toBeInTheDocument();
+  });
+});

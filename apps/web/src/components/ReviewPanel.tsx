@@ -8,17 +8,34 @@ export interface ReviewPanelProps {
   items: readonly QueueItem[];
   now: Date;
   controls: CardControls;
+  desk: boolean;
 }
 
-/** The desk aside: reports GridLock could not rank, always in view beside the queue. */
-export function ReviewPanel({ items, now, controls }: ReviewPanelProps) {
+/**
+ * The unranked reports. Desk: the aside beside the queue, with its hatch and header. Below
+ * 1024 px: just the items, which the ReviewStrip shows under its own header.
+ */
+export function ReviewPanel({ items, now, controls, desk }: ReviewPanelProps) {
   const headingId = useId();
+  const list = (
+    <ul
+      className={
+        desk ? "divide-y divide-rule" : "divide-y divide-rule border-b border-rule bg-surface"
+      }
+    >
+      {items.map((item) => (
+        <ReviewItem key={item.report_id} item={item} now={now} controls={controls} desk={desk} />
+      ))}
+    </ul>
+  );
+  if (!desk) return list;
+
   return (
     <aside
       aria-labelledby={headingId}
       className="overflow-hidden rounded-gl border border-rule bg-surface"
     >
-      <div className="hatch" aria-hidden="true" />
+      <div className="hatch h-[10px]" aria-hidden="true" />
       <div className="border-b border-rule px-[18px] pt-3.5 pb-3">
         <h2
           id={headingId}
@@ -35,11 +52,7 @@ export function ReviewPanel({ items, now, controls }: ReviewPanelProps) {
       {items.length === 0 ? (
         <p className="p-[18px] text-md">Nothing is waiting for review.</p>
       ) : (
-        <ul className="divide-y divide-rule">
-          {items.map((item) => (
-            <ReviewItem key={item.report_id} item={item} now={now} controls={controls} />
-          ))}
-        </ul>
+        list
       )}
     </aside>
   );
