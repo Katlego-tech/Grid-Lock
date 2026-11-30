@@ -7,6 +7,8 @@ import { Button } from "./ui/button";
 export interface AckButtonProps {
   target: AckTarget;
   variant: "primary" | "outline";
+  /** Below 1024 px every action is full width. */
+  block?: boolean;
   /** The id of the element whose text says which report this acknowledges. */
   describedBy: string;
   onStart: () => void;
@@ -25,7 +27,14 @@ function acknowledgeUrl(target: AckTarget): string {
  * (docs/design/responder-console.md sections 4 and 5). Sending disables the button; a request
  * that gets no answer in 10 s is aborted and counts as a network error.
  */
-export function AckButton({ target, variant, describedBy, onStart, onSettled }: AckButtonProps) {
+export function AckButton({
+  target,
+  variant,
+  block,
+  describedBy,
+  onStart,
+  onSettled,
+}: AckButtonProps) {
   const [sending, setSending] = useState(false);
   const cancelRef = useRef<(() => void) | null>(null);
 
@@ -74,7 +83,7 @@ export function AckButton({ target, variant, describedBy, onStart, onSettled }: 
   return (
     <Button
       variant={variant}
-      className="self-center"
+      className={block === true ? "w-full" : "self-center"}
       disabled={sending}
       aria-busy={sending ? true : undefined}
       aria-describedby={describedBy}

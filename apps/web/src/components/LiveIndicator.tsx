@@ -1,4 +1,5 @@
 import type { Connection } from "../usePolledQueue";
+import { cn } from "../lib/cn";
 import { formatAge, formatClock } from "../queue";
 
 export interface LiveIndicatorProps {
@@ -14,7 +15,7 @@ export function LiveIndicator({ connection, lastSuccessAt, now, compact }: LiveI
   const clock = <time dateTime={now.toISOString()}>{formatClock(now)}</time>;
 
   if (connection === "connecting") {
-    return <div className="live">{clock}</div>;
+    return <div className={cn("live", compact === true && "compact")}>{clock}</div>;
   }
 
   const elapsed =
@@ -22,7 +23,7 @@ export function LiveIndicator({ connection, lastSuccessAt, now, compact }: LiveI
 
   if (connection === "offline") {
     return (
-      <div className="live offline">
+      <div className={cn("live offline", compact === true && "compact")}>
         <span className="dot" aria-hidden="true" />
         <b>Offline</b>
         {compact !== true && elapsed !== null ? ` · last updated ${elapsed} ago` : null} {clock}
@@ -32,7 +33,7 @@ export function LiveIndicator({ connection, lastSuccessAt, now, compact }: LiveI
 
   // Stale looks exactly like Live: the growing age is the signal.
   return (
-    <div className="live">
+    <div className={cn("live", compact === true && "compact")}>
       <span className="dot" aria-hidden="true" />
       {compact === true || elapsed === null ? "Live" : `Live · updated ${elapsed} ago`} {clock}
     </div>

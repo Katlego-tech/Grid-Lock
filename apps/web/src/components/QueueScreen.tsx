@@ -4,9 +4,11 @@ import type { AckFailure, AckOutcome } from "../ack";
 import { groupQueue, type TierBand } from "../queue";
 import { type QueueSnapshot, useNow, usePolledQueue } from "../usePolledQueue";
 import type { CardControls } from "./cardControls";
+import { useIsDesk } from "../useIsDesk";
 import { OfflineNotice } from "./OfflineNotice";
 import { RankedQueue } from "./RankedQueue";
 import { ReviewPanel } from "./ReviewPanel";
+import { ReviewStrip } from "./ReviewStrip";
 import { TopBar } from "./TopBar";
 
 // What the screen remembers about cards across polls. Every set and map is keyed by a group's
@@ -68,6 +70,7 @@ function without<T>(set: ReadonlySet<T>, value: T): Set<T> {
 export function QueueScreen() {
   const { snapshot, connection, lastSuccessAt, pollNow } = usePolledQueue();
   const now = useNow();
+  const desk = useIsDesk();
   const [stored, setStored] = useState<CardState>(NO_CARD_STATE);
 
   // Derived once per snapshot; the hook has already refused a snapshot groupQueue would reject.
@@ -125,34 +128,66 @@ export function QueueScreen() {
     },
   };
 
+  const loaded = snapshot !== null && lastSuccessAt !== null;
+  const skipLink = (
+    <a
+      href="#main"
+      className="sr-only focus:not-sr-only focus:absolute focus:top-s2 focus:left-s2 focus:z-10 focus:inline-flex focus:min-h-hit focus:items-center focus:rounded-gl focus:bg-surface focus:px-s4 focus:font-bold focus:text-ink"
+    >
+      Skip to the queue
+    </a>
+  );
+  const topBar = (
+    <TopBar
+      desk={desk}
+      bands={visibleBands}
+      connection={connection}
+      lastSuccessAt={lastSuccessAt}
+      now={now}
+    />
+  );
+  const queue = loaded ? (
+    <RankedQueue
+      bands={visibleBands}
+      lastSuccessAt={lastSuccessAt}
+      now={now}
+      controls={controls}
+      desk={desk}
+    />
+  ) : null;
+
+  if (!desk) {
+    // Below 1024 px: one column, and Needs review above the bands so it is reachable from the top.
+    return (
+      <>
+        {skipLink}
+        {topBar}
+        <main id="main" aria-labelledby="page-title">
+          {connection === "offline" ? (
+            <div className="px-s3 pt-s3">
+              <OfflineNotice lastSuccessAt={lastSuccessAt} />
+            </div>
+          ) : null}
+          {snapshot === null ? null : (
+            <ReviewStrip items={visibleReview} now={now} controls={controls} />
+          )}
+          {queue}
+        </main>
+      </>
+    );
+  }
+
   return (
     <>
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:top-s2 focus:left-s2 focus:z-10 focus:inline-flex focus:min-h-hit focus:items-center focus:rounded-gl focus:bg-surface focus:px-s4 focus:font-bold focus:text-ink"
-      >
-        Skip to the queue
-      </a>
-      <TopBar
-        bands={visibleBands}
-        connection={connection}
-        lastSuccessAt={lastSuccessAt}
-        now={now}
-      />
+      {skipLink}
+      {topBar}
       <div className="grid grid-cols-[1fr_420px] items-start gap-6 px-[28px] pt-6 pb-[28px]">
         <main id="main" aria-labelledby="page-title">
           {connection === "offline" ? <OfflineNotice lastSuccessAt={lastSuccessAt} /> : null}
-          {snapshot !== null && lastSuccessAt !== null ? (
-            <RankedQueue
-              bands={visibleBands}
-              lastSuccessAt={lastSuccessAt}
-              now={now}
-              controls={controls}
-            />
-          ) : null}
+          {queue}
         </main>
         {snapshot === null ? null : (
-          <ReviewPanel items={visibleReview} now={now} controls={controls} />
+          <ReviewPanel items={visibleReview} now={now} controls={controls} desk />
         )}
       </div>
     </>
